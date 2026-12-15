@@ -7,7 +7,11 @@
 3.4 MB · free and open source · macOS 26 or later on Apple silicon · [all releases](https://github.com/cam-browser/cam-browser/releases)
 · [first launch from the DMG needs one extra step](#install)
 
-![Cam in motion: the window takes each page's colour, turns from frosted to fully clear, and follows Dark Mode](docs/demo.webp)
+Same 10 tabs on a MacBook Air M2: **25% less memory than Chrome, 35% less than Arc**, 4% CPU once loaded. [Method and caveats](benchmarks/RESULTS.md) (one run).
+
+[![Cam in motion: the window takes each page's colour and turns from frosted to fully clear. Click to watch the 2-minute video.](docs/demo.gif)](https://github.com/cam-browser/cam-browser/releases/download/v0.1.1/cam-video2.mp4)
+
+▶ [Watch the 2-minute video](https://github.com/cam-browser/cam-browser/releases/download/v0.1.1/cam-video2.mp4)
 
 Or install it with one command in Terminal:
 

@@ -48,7 +48,7 @@ loaded (Chrome 62%, Arc 30%), starts in **under half a second**, and the app is 
 
 ## Install
 
-**One command** (Terminal, or paste it into Claude Code):
+**One command** (paste it into Terminal):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/install.sh | bash
@@ -57,11 +57,6 @@ curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/instal
 It downloads the latest release, checks its SHA-256 checksum, puts Cam in your Applications folder
 and opens it. [Read the script](install.sh) first if you like; it's short and never asks for your
 password.
-
-**Ask Claude Code to do it.** Paste this into Claude Code:
-
-> Install the Cam browser for me from https://github.com/cam-browser/cam-browser: read its install.sh,
-> tell me what it does, then run `curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/install.sh | bash`.
 
 **Or download the file.**
 
@@ -203,7 +198,7 @@ How the size was measured: `du -sh build/Cam.app` on a release build.
 
 ## Contributing & security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Architecture notes (for people and AI coding agents) are in
+See [CONTRIBUTING.md](CONTRIBUTING.md). Architecture notes are in
 [CLAUDE.md](CLAUDE.md). Found a vulnerability? Please report it privately, see [SECURITY.md](SECURITY.md).
 
 ## License

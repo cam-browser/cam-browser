@@ -1,0 +1,199 @@
+# Cam
+
+**A native Liquid Glass browser for macOS, whose AI helper is free and runs on your Mac.**
+
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)](#requirements)
+[![Apple silicon](https://img.shields.io/badge/Apple%20silicon-arm64-555)](#requirements)
+[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
+[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
+[![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)](PRIVACY.md)
+
+Cam is a small browser written in Swift (SwiftUI + WebKit; no Electron, no Chromium). The window is
+real Liquid Glass tinted by the page you're on, tabs live in a sidebar or a Safari-like top bar, and
+a little helper called **Spark** can answer questions about any page, using Apple's on-device model
+by default or the AI service you choose.
+
+![Cam's start page: a clear glass window over the desktop picture](docs/start-page.png)
+
+| The glass takes the page's colour | Tabs on the side or across the top |
+|---|---|
+| ![Sidebar layout, blue page](docs/sidebar.png) | ![Top bar layout, orange page](docs/topbar.png) |
+
+## Benchmarks
+
+Same 10 websites in Cam, Chrome and Arc on a MacBook Air M2 (8 GB). Shorter bars are better.
+
+![Cam vs Chrome vs Arc](benchmarks/summary.png)
+
+Cam used **25% less memory than Chrome and 35% less than Arc**, sat at **4% CPU** after the pages
+loaded (Chrome 62%, Arc 30%), starts in **under half a second**, and the app is **3.4 MB**
+(Chrome 769 MB, Arc 893 MB). Method, caveats and the raw numbers: [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
+
+## Install
+
+**One command** (Terminal, or paste it into Claude Code):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/install.sh | bash
+```
+
+It downloads the latest release, checks its SHA-256 checksum, puts Cam in your Applications folder
+and opens it. [Read the script](install.sh) first if you like; it's short and never asks for your
+password.
+
+**Ask Claude Code to do it.** Paste this into Claude Code:
+
+> Install the Cam browser for me from https://github.com/cam-browser/cam-browser: read its install.sh,
+> tell me what it does, then run `curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/install.sh | bash`.
+
+**Or download the file.**
+
+1. Download [**Cam.dmg**](https://github.com/cam-browser/cam-browser/releases/latest/download/Cam.dmg),
+   open it and drag **Cam** into **Applications**.
+2. Open Cam. macOS will say it can't check Cam for malicious software. That's because Cam is a free
+   project that isn't signed or notarized with a paid Apple Developer ID yet. To open it anyway:
+   1. Click **Done** in that message.
+   2. Open **System Settings → Privacy & Security**, scroll down to *"Cam" was blocked…* and click
+      **Open Anyway**.
+   3. Confirm with **Open Anyway** and your password or Touch ID.
+
+   You only do this once. (Advanced: `xattr -dr com.apple.quarantine /Applications/Cam.app` does
+   the same from Terminal.)
+
+A sunrise, a short tour and a short setup then let you choose the tab layout and the AI provider, import from your old
+browser and make Cam your default browser. The whole source is here, and you can
+[build it yourself](#build-from-source).
+
+<img src="docs/sunrise.png" width="520" alt="The first-launch sunrise over the sea">
+
+## Updating
+
+Cam checks GitHub for a new version once a day (you can turn this off in Settings → General) and
+tells you when one is out. To update, run the same install command again, or choose
+**Cam → Update to Cam x.y…** and copy the command from there. Your tabs, history, passwords and
+settings stay as they are.
+
+## Requirements
+
+- macOS 26 (Tahoe) or later on Apple silicon. (Release builds are arm64.)
+- Optional: Apple Intelligence turned on for the free, on-device AI.
+
+## Features
+
+- **Liquid Glass window** that takes the page's colour; opacity slider, night glass, darkens light
+  pages in Dark Mode.
+- **Tabs your way**: vertical sidebar (resizable) or horizontal top bar (⌥⌘T); session restore; idle
+  tabs go to sleep; a tab memory panel shows which tab uses how much memory and CPU; unread badges.
+- **Search suggestions** from your search engine as you type (Google, DuckDuckGo, Brave Search or Ecosia),
+  together with your favorites and history; off in private tabs, and you can turn them off everywhere.
+- **A first launch worth watching**: a sunrise that turns into glass, then a short animated tour that points at
+  the real buttons. Esc skips it; Help → Take the Tour brings it back.
+- **The basics**: reopen a closed tab (⌘⇧T), history with search (⌘Y), print (⌘P), ⌘-click or middle-click
+  for a background tab, drag tabs to reorder, clear browsing data by time range, Web Inspector.
+- **Start page**: your favorites and most visited sites on a glass card over your own wallpaper,
+  with a search field and Ask Spark; choose what it shows and its background, or open new tabs on
+  a blank page or a website of your choice.
+- **Extensions**: bring the extensions you use in Chrome, Helium, Arc, Brave or Edge, or the Safari
+  extensions that came with your Mac apps. They run on Apple's WebKit extension engine (the one Safari
+  uses); Cam shows what each one can access before adding it.
+- **Private tabs** (⌘⇧N): in-memory cookies and storage, nothing saved to history or sent to AI.
+- **Privacy shield**: blocks common ad and tracker hosts (WebKit content blocker), rejects cookie
+  banners (never clicks "Accept"), strips tracking parameters from links, sends Global Privacy Control.
+- **Password vault**: AES-GCM encrypted, key in your Keychain, Touch ID (or your Mac password) to fill, fills only
+  on the exact site over https. Import a CSV exported from Passwords/Safari, Chrome or Firefox.
+- **Safety basics**: "Not Secure" label on http pages, a warning page for invalid certificates, the
+  address bar changes only when a new page is really shown, pop-ups only after a click, other apps
+  (Zoom, Mail…) open only after you confirm, downloads are quarantined so Gatekeeper checks them.
+- **Spark (AI)**:
+  - **Ask** about the page (⌘J) or a selection (right-click).
+  - **Magnet** (⌘⇧M): collect text, images and links from pages, then **Merge** them into a note with
+    your own templates (summary, comparison table, study notes, video script…). **More sources** searches
+    the web for you (needs Claude, OpenAI or OpenRouter).
+  - **Watch Buddy** (⌘⇧B): a short comment about the video you're watching, about once a minute.
+  - **Wikipedia race** (⌘⇧R): race Spark from a random article to a famous one.
+- **Media**: per-tab mute, playback speed keys, Picture in Picture (⌘⇧P).
+- **Favorites** above the tabs (icons in the sidebar, named chips in the top bar): right-click a tab, drag it there or press ⌘D; history suggestions, most-visited tiles, downloads list, find in page, zoom.
+- **Import** bookmarks and history from Safari, Chrome, Arc, Dia, Helium, Brave, Edge, Opera, Vivaldi, Firefox and Zen.
+- **Agent control** (off by default): AI agents such as Claude Desktop, Claude Code
+  or Cursor can open pages, read, click and type in Cam through a local MCP server.
+- Small: the app is about 3.4 MB.
+
+## AI providers
+
+Open **Settings → AI** (⌘,). Nothing is sent anywhere until you pick a provider and use a feature.
+
+| Provider | You need | Notes |
+|---|---|---|
+| **Apple Intelligence** (default when available) | A Mac with Apple Intelligence on | Free and private: nothing leaves your Mac. Small model: long pages are shortened, no web search. |
+| **Anthropic API** | An API key from [console.anthropic.com](https://console.anthropic.com) | Models editable (default `claude-opus-5-5` and `claude-haiku-5-5`). Supports web search for Magnet. |
+| **OpenAI-compatible** | Base URL, model name, key if the service needs one | OpenAI (pick GPT-6.3 Astra, GPT-6.2 Sol or GPT-6.1 Terra, or type another name), OpenRouter, or local Ollama (`http://localhost:11434/v1`) / LM Studio (`http://localhost:1234/v1`). Plain http only for localhost. Web search for Magnet works with OpenAI and OpenRouter; searches may cost extra. |
+| **Claude Code** | The `claude` command, signed in | Shown only when it's installed. |
+
+Keys are stored only in your macOS Keychain. Before the first request to a cloud service Cam asks
+whether to send page content there. Spark only ever shows text: it doesn't click, fill forms or
+open links on its own, and page text is treated as untrusted data in every prompt.
+
+## Let AI agents use Cam
+
+Off by default. Turn on **Settings → Agents → Let AI agents use Cam**, connect your agent with one of the buttons there,
+restart that app, and ask it to open a page with `cam-browser`. The same screen says "Connected" when it arrives. While it's on:
+
+- Cam listens on `127.0.0.1:47810` only, with a new random token each time you turn it on, stored in
+  `~/Library/Application Support/Cam Browser/control.json` (readable only by you). Requests need
+  `Authorization: Bearer <token>`; requests from web pages (with an `Origin` header) are refused.
+- An orange icon next to the tab count shows that it's on.
+- Settings → Agents shows the config for Claude Desktop (one click, with a backup of your config),
+  Claude Code (`claude mcp add …`) and Cursor.
+- **Running JavaScript in pages (`/eval`) is a second, separate switch.** It lets an agent read or
+  change anything on the open page, including what you type, so leave it off unless you need it.
+- Saved passwords are never reachable: after the vault fills a page, scripts, screenshots and
+  Magnet clipping from the agent are blocked until the tab navigates.
+
+## Known gaps
+
+Cam is an early release. Right now there's one window only, no pinned tabs or tab groups, no warning list for
+known phishing sites (WebKit doesn't offer one to other apps), no tab sync with iPhone, not every Chrome extension works (ones that
+talk to a desktop app or use Chrome-only features may not, and there's no Chrome Web Store button yet), no
+independent security audit and no automatic updates. It isn't signed or notarized by Apple, so the
+first launch needs the steps above, and it isn't on Homebrew yet. Safari import of bookmarks and
+history needs Full Disk Access (or import an exported HTML file instead). The vault doesn't use Apple
+Passwords/iCloud Keychain directly; you import a CSV. These are on the roadmap.
+
+## Privacy
+
+No telemetry, no analytics, no accounts. Your history, bookmarks and passwords stay on your Mac;
+AI features send content only when you use them, only to the provider you chose (with Apple
+Intelligence, nothing leaves your Mac). Details: [PRIVACY.md](PRIVACY.md).
+
+## Build from source
+
+No Xcode needed; the Command Line Tools are enough.
+
+```bash
+xcode-select --install          # once, if you don't have the tools
+git clone https://github.com/cam-browser/cam-browser.git
+cd cam-browser
+./build.sh                      # → build/Cam.app (ad-hoc signed, hardened runtime)
+open build/Cam.app
+```
+
+- `./make-dmg.sh` makes an unsigned `build/Cam-<version>.dmg`.
+- Sign with your own certificate: `CAM_SIGN_IDENTITY="Developer ID Application: …" ./build.sh`.
+- With ad-hoc signing, macOS asks for your login password the first time a new build opens its
+  Keychain items. That's expected.
+
+How the size was measured: `du -sh build/Cam.app` on a release build.
+
+## Contributing & security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Architecture notes (for people and AI coding agents) are in
+[CLAUDE.md](CLAUDE.md). Found a vulnerability? Please report it privately, see [SECURITY.md](SECURITY.md).
+
+## License
+
+Source code: [Mozilla Public License 2.0](LICENSE). See [NOTICE](NOTICE).
+
+The name "Cam" and the Cam icon are not covered by the license; forks must use a different name and icon.
+"Liquid Glass" describes Apple's design language. Cam is an independent project, not affiliated with or
+endorsed by Apple, Anthropic, OpenAI or any other company named here; Claude, Safari, Chrome, Arc and
+the other product names are trademarks of their owners and are used only to say what Cam works with.

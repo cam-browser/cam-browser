@@ -1,0 +1,25 @@
+Cam
+Copyright (c) 2026 Cam contributors
+
+Cam's source code is licensed under the Mozilla Public License 2.0 (see LICENSE).
+
+The name "Cam" and the Cam app icon are not covered by the license. Forks and
+redistributions with changes must use a different name and icon.
+
+Third-party material
+--------------------
+Cam has no third-party packages or libraries (see Package.swift). Two typefaces are bundled for the
+first-launch intro, both under the SIL Open Font License 1.1 (texts in Resources/Fonts/), as Latin subsets:
+
+- JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+- Space Mono Bold Italic, Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
+
+Other notes:
+
+- The app icon ("Sunrise sea") is drawn by Cam's own code (icon/MakeIcon.swift) and is part of
+  this project.
+- The ad/tracker host list (Sources/Cam/AdBlock.swift) and the cookie-banner
+  selectors (Sources/Cam/CookieBanners.swift) were written for Cam; they are not
+  copied from EasyList or other filter lists.
+- Cam uses Apple's system frameworks (SwiftUI, AppKit, WebKit, FoundationModels,
+  SF Symbols through the system) at run time; they are not redistributed.

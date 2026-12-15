@@ -1,0 +1,818 @@
+import SwiftUI
+import WebKit
+
+/// One browser tab. While awake it owns a WKWebView, so switching tabs never reloads.
+/// A tab that hasn't been looked at for a while can *sleep*: its web view (and WebKit
+/// process memory) is dropped and only the address and title are kept; selecting it wakes it.
+@MainActor @Observable
+final class Tab: Identifiable {
+    let id = UUID()
+    /// Private tab: its own non-persistent data store; nothing goes to history, session, Magnet or AI.
+    let isPrivate: Bool
+    @ObservationIgnored private(set) var webView: WKWebView
+    @ObservationIgnored private let configuration: WKWebViewConfiguration
+    @ObservationIgnored weak var uiDelegate: WKUIDelegate? { didSet { webView.uiDelegate = uiDelegate } }
+    @ObservationIgnored weak var navigationDelegate: WKNavigationDelegate? {
+        didSet { webView.navigationDelegate = navigationDelegate }
+    }
+    /// Called when a page finishes loading (history).
+    @ObservationIgnored var onPageLoaded: ((Tab) -> Void)?
+    /// Called when the page title changes (unread badges).
+    @ObservationIgnored var onTitleChange: (() -> Void)?
+    /// Called when the page URL changes (Wikipedia race).
+    @ObservationIgnored var onURLChange: ((URL?) -> Void)?
+    @ObservationIgnored var lastActive = Date()
+    @ObservationIgnored var lastCrash = Date.distantPast
+
+    var isAsleep = false
+    var title = L("New Tab")
+    var url: URL?
+    var canGoBack = false
+    var canGoForward = false
+    var isLoading = false
+    var progress = 0.0
+    var hovering = false
+    /// The page's colour for the glass tint: <meta theme-color>, else the top bar's colour.
+    var pageColor: NSColor?
+    // Password vault state for this tab.
+    var loginFormPresent = false
+    /// The vault filled this page: the control port may not read it until the next navigation.
+    var vaultFilledSinceNav = false
+    /// An agent ran script on this page (/eval): no autofill until the next navigation,
+    /// so a planted listener can't catch the password.
+    var agentScriptedSinceNav = false
+    var pendingSave: PendingLogin?
+    // Media: making sound right now / muted by you.
+    var isPlayingAudio = false
+    var isMuted = false
+    var lastUsername: String?
+
+    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+
+    /// `restoring`: create the tab asleep with a saved address (session restore).
+    init(configuration: WKWebViewConfiguration, restoring savedURL: URL? = nil, title savedTitle: String? = nil,
+         isPrivate: Bool = false) {
+        self.configuration = configuration
+        self.isPrivate = isPrivate
+        webView = Self.makeWebView(configuration)
+        if let savedURL {
+            url = savedURL
+            title = savedTitle ?? savedURL.host ?? L("Tab")
+            isAsleep = true
+        } else {
+            bind()
+        }
+    }
+
+    /// Mirrors the web view's committed URL (called on KVO for same-site changes and on didCommit).
+    func commitURL() {
+        guard !isAsleep else { return }
+        if url?.host != webView.url?.host { loginFormPresent = false; lastUsername = nil }
+        // A "save password?" prompt survives same-site redirects, not leaving the site.
+        if let p = pendingSave, Vault.site(p.url.host ?? "") != Vault.site(webView.url?.host ?? "") { pendingSave = nil }
+        if let u = webView.url { url = u; onURLChange?(u); ExtensionManager.shared.tabChanged(self, .URL) }
+    }
+
+    private static func makeWebView(_ configuration: WKWebViewConfiguration) -> WKWebView {
+        let w = CamWebView(frame: .zero, configuration: configuration)   // Cam's right-click items
+        w.allowsBackForwardNavigationGestures = true
+        w.allowsMagnification = true
+        Inspector.apply(to: w)
+        return w
+    }
+
+    /// WebKit pushes these as KVO; mirror them into observable properties.
+    private func bind() {
+        observations = [
+            webView.observe(\.title) { [weak self] wv, _ in
+                Task { @MainActor in
+                    guard let self, !self.isAsleep else { return }
+                    if let t = wv.title, !t.isEmpty { self.title = t; self.onTitleChange?(); ExtensionManager.shared.tabChanged(self, .title) }
+                    self.refreshPageColor()
+                }
+            },
+            webView.observe(\.url) { [weak self] wv, _ in
+                Task { @MainActor in
+                    guard let self, !self.isAsleep else { return }
+                    // Anti-spoofing: while a load is pending, a new *site* isn't shown until the page commits
+                    // (a slow or hanging load must not put google.com over evil.com's page). See `commitURL`.
+                    if wv.isLoading, self.url != nil, wv.url?.host != self.url?.host { return }
+                    self.commitURL()
+                }
+            },
+            webView.observe(\.canGoBack) { [weak self] wv, _ in
+                Task { @MainActor in self?.canGoBack = wv.canGoBack }
+            },
+            webView.observe(\.canGoForward) { [weak self] wv, _ in
+                Task { @MainActor in self?.canGoForward = wv.canGoForward }
+            },
+            webView.observe(\.isLoading) { [weak self] wv, _ in
+                Task { @MainActor in
+                    guard let self, !self.isAsleep else { return }
+                    self.isLoading = wv.isLoading
+                    ExtensionManager.shared.tabChanged(self, .loading)
+                    if !wv.isLoading {
+                        self.commitURL()
+                        self.refreshPageColor()
+                        self.onPageLoaded?(self)
+                    }
+                }
+            },
+            webView.observe(\.themeColor) { [weak self] _, _ in
+                Task { @MainActor in self?.refreshPageColor() }
+            },
+            webView.observe(\.estimatedProgress) { [weak self] wv, _ in
+                Task { @MainActor in self?.progress = wv.estimatedProgress }
+            },
+        ]
+    }
+
+    func load(_ url: URL) {
+        wakeIfNeeded(loadSaved: false)
+        self.url = url
+        webView.load(URLRequest(url: url))
+    }
+
+    /// Selecting a sleeping tab reloads its saved address.
+    func wakeIfNeeded(loadSaved: Bool = true) {
+        lastActive = Date()
+        guard isAsleep else { return }
+        isAsleep = false
+        bind()
+        if loadSaved, let url { webView.load(URLRequest(url: url)) }
+    }
+
+    /// Frees the page's memory, keeping only address and title.
+    func sleep() {
+        guard !isAsleep, url != nil else { return }
+        observations = []
+        webView.stopLoading()
+        webView.removeFromSuperview()
+        let fresh = Self.makeWebView(configuration)
+        fresh.uiDelegate = uiDelegate
+        fresh.navigationDelegate = navigationDelegate
+        webView = fresh
+        isAsleep = true
+        isLoading = false
+        canGoBack = false
+        canGoForward = false
+        loginFormPresent = false
+    }
+
+    /// The page's background colour: <body>, else <html>, else white.
+    private static let backgroundJS = #"""
+    const parse = c => { const m = (c || '').match(/[\d.]+/g);
+      return m && (m.length < 4 || +m[3] > 0.5) ? m.slice(0, 3).map(Number) : null; };
+    return parse(document.body && getComputedStyle(document.body).backgroundColor) ||
+           parse(getComputedStyle(document.documentElement).backgroundColor) || [255, 255, 255];
+    """#
+    @ObservationIgnored private var colorTask: Task<Void, Never>?
+
+    func refreshPageColor() {
+        guard url != nil else { pageColor = nil; return }
+        colorTask?.cancel()
+        colorTask = Task {
+            let v = try? await webView.callAsyncJavaScript(Self.backgroundJS, arguments: [:], contentWorld: .defaultClient)
+            guard !Task.isCancelled, let rgb = v as? [Double], rgb.count == 3 else { return }
+            pageColor = NSColor(srgbRed: rgb[0] / 255, green: rgb[1] / 255, blue: rgb[2] / 255, alpha: 1)
+        }
+    }
+}
+
+@MainActor @Observable
+final class BrowserModel {
+    var tabs: [Tab] = [] { didSet { scheduleSessionSave() } }
+    var selectedID: UUID? {
+        didSet {
+            guard selectedID != oldValue else { return }
+            // A light tap when *you* switch tabs (not at launch, not while Claude is driving).
+            if oldValue != nil && !agentActive { Haptic.tick() }
+            tabs.first { $0.id == oldValue }?.lastActive = Date()
+            selected?.wakeIfNeeded()
+            findOpen = false
+            SiteLogin.dismiss()
+            scheduleSessionSave()
+            if let s = selected { ExtensionManager.shared.tabActivated(s, previous: tabs.first { $0.id == oldValue }) }
+        }
+    }
+
+    // Tab layout & sidebar width.
+    var tabLayout: TabLayout = TabLayout(rawValue: UserDefaults.standard.string(forKey: "tabLayout") ?? "") ?? .vertical {
+        didSet { UserDefaults.standard.set(tabLayout.rawValue, forKey: "tabLayout") }
+    }
+    var sidebarWidth: Double = {
+        let w = UserDefaults.standard.double(forKey: "sidebarWidth")
+        return w == 0 ? 250 : min(420, max(190, w))
+    }()
+    @ObservationIgnored var sidebarDragStart: Double = 0
+    /// Horizontal mode in full screen: bars slid down by the pointer at the top edge.
+    var topPeek = false
+
+    // Tab memory panel.
+    var usageOpen = false
+    var usage: [UUID: TabUsage] = [:]
+    var usageTotal: UInt64 = 0
+    var camUsage = TabUsage()
+    var cpuHogID: UUID?
+    var dismissedHogs = Set<UUID>()
+    @ObservationIgnored var usageCPU: [pid_t: UInt64] = [:]
+    @ObservationIgnored var hotStreak: [UUID: Int] = [:]
+    @ObservationIgnored var usageSampledAt = Date()
+    @ObservationIgnored var usageTask: Task<Void, Never>?
+
+    // Favorites (bookmarks).
+    let bookmarks = BookmarkStore()
+    var favoritesExpanded: Bool = UserDefaults.standard.object(forKey: "favoritesExpanded") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(favoritesExpanded, forKey: "favoritesExpanded") }
+    }
+
+    // Fun: watch buddy and Wikipedia race.
+    let buddy = WatchBuddy()
+    let race = WikiRace()
+
+    // Magnet: collected clips, merging/research state, the merged note being previewed.
+    let magnet = MagnetStore()
+    var magnetOpen = false
+    var magnetBusy = false
+    var magnetStatus = ""
+    var magnetResult: String?
+    var magnetCustomOpen = false
+    var magnetCustom = ""
+    /// Last raw research answer (shown on GET /magnet for debugging).
+    @ObservationIgnored var magnetLastRaw = ""
+
+    // History, downloads, ad blocking, find, zoom.
+    let history = HistoryStore()
+    var downloads: [DownloadItem] = []
+    var adBlockEnabled: Bool = UserDefaults.standard.object(forKey: "adBlock") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(adBlockEnabled, forKey: "adBlock"); applyAdBlock() }
+    }
+    /// Privacy shield parts (all on by default).
+    var cookieBannersEnabled: Bool = UserDefaults.standard.object(forKey: "cookieBanners") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(cookieBannersEnabled, forKey: "cookieBanners"); installUserScripts() }
+    }
+    var cleanLinksEnabled: Bool = UserDefaults.standard.object(forKey: "cleanLinks") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(cleanLinksEnabled, forKey: "cleanLinks") }
+    }
+    @ObservationIgnored private var adRules: WKContentRuleList?
+    var findOpen = false
+    var findText = ""
+    var findNotFound = false
+    var findFocusRequest = 0
+    /// Short message over the page ("%125").
+    var toast: String?
+    @ObservationIgnored private var toastID = 0
+    /// Recently closed tabs, last one at the end (⌘⇧T).
+    var closedTabs: [ClosedTab] = []
+    var historyOpen = false
+    var webInspectorOn = Inspector.on {
+        didSet { Inspector.on = webInspectorOn; tabs.forEach { Inspector.apply(to: $0.webView) } }
+    }
+    /// Rows under the address bar while typing.
+    let suggester = Suggester()
+    /// Bumped to ask the address bar to take focus (⌘L, ⌘T).
+    var focusAddressRequest = 0
+    /// Text in the address bar (SwiftUI's @State macro isn't available without Xcode).
+    var addressText = ""
+    /// Mirror of the address field's focus (set by the view), so model code knows not to overwrite typing.
+    @ObservationIgnored var addressEditing = false
+    /// The last address Cam itself put in the field. If the text still equals it, the user hasn't
+    /// typed anything, so it's safe to replace — focus alone doesn't mean they're typing.
+    @ObservationIgnored var addressSynced = ""
+
+    /// Shows `url` in the address bar unless the user has typed something of their own.
+    func syncAddressBar(to url: URL?, force: Bool = false) {
+        let new = url?.absoluteString ?? ""
+        guard force || !addressEditing || addressText == addressSynced || addressText.isEmpty else { return }
+        addressText = new
+        addressSynced = new
+    }
+    /// 0 = Control Center–clear glass, 1 = solid window. Saved between launches.
+    /// New installs start half clear: the desktop shows, text stays easy to read.
+    var glassOpacity: Double = UserDefaults.standard.object(forKey: "glassOpacity") as? Double ?? 0.5 {
+        didSet { UserDefaults.standard.set(glassOpacity, forKey: "glassOpacity") }
+    }
+    var showOpacityPanel = false
+
+    // Native full screen: edge-to-edge and opaque (effectiveOpacity = 1), so nothing behind is needed.
+    var isFullScreen = false
+
+    // Sidebar: shown/hidden is remembered separately for a window and for full screen
+    // (full screen starts hidden, so a video fills the screen).
+    var sidebarInWindow: Bool = UserDefaults.standard.object(forKey: "sidebarInWindow") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(sidebarInWindow, forKey: "sidebarInWindow") }
+    }
+    var sidebarInFullScreen: Bool = UserDefaults.standard.bool(forKey: "sidebarInFullScreen") {
+        didSet { UserDefaults.standard.set(sidebarInFullScreen, forKey: "sidebarInFullScreen") }
+    }
+    var sidebarShown: Bool { isFullScreen ? sidebarInFullScreen : sidebarInWindow }
+    /// Hidden sidebar temporarily slid in (mouse at the left edge, ⌘L, ⌘T).
+    var sidebarPeek = false { didSet { if sidebarPeek && !oldValue { Haptic.tick() } } }
+    var hapticsEnabled: Bool = Haptic.enabled { didSet { Haptic.enabled = hapticsEnabled } }
+
+    func toggleSidebar() {
+        if isFullScreen { sidebarInFullScreen.toggle() } else { sidebarInWindow.toggle() }
+        Haptic.step()
+        sidebarPeek = false
+    }
+
+    func fullScreenChanged(_ on: Bool, window: NSWindow?) {
+        // No wallpaper loading: it isn't visible in full screen, and reading the file (often in
+        // ~/Downloads) made macOS ask for folder access every time.
+        isFullScreen = on
+    }
+
+    // Page-colour glass and night glass (both on by default, saved).
+    var pageTintEnabled: Bool = UserDefaults.standard.object(forKey: "pageTint") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(pageTintEnabled, forKey: "pageTint") }
+    }
+    /// Night glass: only by the button (never automatic). Saved.
+    var nightOn: Bool = UserDefaults.standard.bool(forKey: "nightOn") {
+        didSet { UserDefaults.standard.set(nightOn, forKey: "nightOn") }
+    }
+    var nightFactor: Double { nightOn ? 1 : 0 }
+    /// Follows macOS Light/Dark appearance.
+    var systemDark = false { didSet { if systemDark != oldValue { applyDarkPages() } } }
+    /// In Dark Mode, also darken pages that have no dark mode of their own. Saved, on by default.
+    var forceDarkPages: Bool = UserDefaults.standard.object(forKey: "forceDarkPages") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(forceDarkPages, forKey: "forceDarkPages"); applyDarkPages() }
+    }
+    var darkPagesActive: Bool { systemDark && forceDarkPages }
+
+    /// New page loads get it from a user script; open tabs are updated right away.
+    /// All page scripts in one place, so turning one feature off never drops another.
+    func installUserScripts() {
+        let ucc = configuration.userContentController
+        ucc.removeAllUserScripts()
+        ucc.addUserScript(Login.userScript)        // password vault: always on
+        ucc.addUserScript(NotificationBridge.userScript())   // site notifications (with saved answers)
+        ucc.addUserScript(Privacy.signalsScript)             // GPC / DNT on every page
+        ucc.addUserScript(Media.userScript)                  // 🔊 indicator, mute, speed, PiP
+        if cookieBannersEnabled { ucc.addUserScript(CookieBanners.userScript) }
+        if darkPagesActive {
+            ucc.addUserScript(WKUserScript(source: GlassColor.forceDarkJS(true),
+                                           injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
+        if adBlockEnabled { ucc.addUserScript(AdBlock.youtubeScript) }
+    }
+
+    func applyAdBlock() {
+        installUserScripts()
+        let ucc = configuration.userContentController
+        ucc.removeAllContentRuleLists()
+        guard adBlockEnabled else { return }
+        Task {
+            if adRules == nil { adRules = await AdBlock.ruleList() }
+            if adBlockEnabled, let r = adRules { configuration.userContentController.add(r) }
+        }
+    }
+
+    func applyDarkPages() {
+        let on = darkPagesActive
+        installUserScripts()
+        for tab in tabs where tab.url != nil && !tab.isAsleep {
+            tab.webView.evaluateJavaScript(GlassColor.forceDarkJS(on), completionHandler: nil)
+        }
+    }
+    @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
+
+    /// What the glass actually shows. Never writes back to the user's glassOpacity.
+    var effectiveOpacity: Double {
+        if isFullScreen { return 1 }
+        if tourPlaying { return max(glassOpacity, 0.5) }       // the tour is there to be read
+        return introPlaying ? 0 : max(glassOpacity, 0.35 * nightFactor)
+    }
+    /// The colour the glass is filled with (page background when enabled).
+    var glassColor: NSColor {
+        GlassColor.base(page: pageTintEnabled ? selected?.pageColor : nil, night: nightFactor, dark: systemDark)
+    }
+    /// A light wash of that colour on the glass itself, so even 0% opacity carries the hue.
+    var glassTint: NSColor? {
+        (pageTintEnabled && selected?.pageColor != nil) || nightFactor > 0.01 || systemDark
+            ? glassColor.withAlphaComponent(0.35) : nil
+    }
+    /// Dark page backgrounds get light sidebar text.
+    var glassIsDark: Bool { GlassColor.luminance(glassColor) < 0.4 }
+
+    // Ask-the-page panel.
+    var askOpen = false
+    /// Settings → Agents: the control port runs only while this is on (off by default).
+    var agentControlEnabled: Bool = UserDefaults.standard.bool(forKey: "agentControlEnabled") {
+        didSet {
+            UserDefaults.standard.set(agentControlEnabled, forKey: "agentControlEnabled")
+            if agentControlEnabled { ControlServer.shared.start(model: self) } else { ControlServer.shared.stop() }
+        }
+    }
+    /// Second switch: lets an agent run its own JavaScript in pages (/eval).
+    var agentEvalEnabled: Bool = UserDefaults.standard.bool(forKey: "agentEvalEnabled") {
+        didSet { UserDefaults.standard.set(agentEvalEnabled, forKey: "agentEvalEnabled") }
+    }
+    /// First-run welcome sheet.
+    var onboardingOpen = false
+    /// The intro is on: the page area stays empty and the glass fully clear, only the welcome lines show.
+    var introPlaying = false
+    var tourPlaying = false
+
+    /// First launch: the sunrise intro, then the setup sheet. Called once, when the window exists.
+    func welcomeIfNew(_ window: NSWindow) {
+        guard !UserDefaults.standard.bool(forKey: "onboarded") else { return }
+        if Intro.seen { onboardingOpen = true } else { welcome(window) }
+    }
+
+    /// Intro, then setup (also Settings → Show Welcome Again).
+    func welcome(_ window: NSWindow?) {
+        guard let window, !introPlaying else { onboardingOpen = true; return }
+        introPlaying = true
+        window.alphaValue = 0                      // nothing of Cam shows before the sunrise
+        window.makeKeyAndOrderFront(nil)
+        // The intro's coordinates are bottom-left based, `pageArea` counts from the top.
+        var words = pageArea(of: window)
+        words.origin.y = window.frame.height - words.maxY
+        Intro.shared.play(over: window, words: words, covered: { window.alphaValue = 1 }) { [weak self] skipAll in
+            let setup = { [weak self] in
+                Motion.run(.smooth(duration: 0.5)) { self?.introPlaying = false }
+                self?.onboardingOpen = true
+            }
+            if skipAll { setup() } else { self?.playTour(in: window, then: setup) }
+        }
+    }
+
+    /// Help → Take the Tour.
+    func takeTour() {
+        guard let window = WindowConfigurator.lights.window, !introPlaying, window.attachedSheet == nil else { return }
+        window.makeKeyAndOrderFront(nil)
+        Motion.run(Motion.fade) { introPlaying = true }
+        playTour(in: window) { [weak self] in Motion.run(.smooth(duration: 0.5)) { self?.introPlaying = false } }
+    }
+
+    private func playTour(in window: NSWindow, then done: @escaping () -> Void) {
+        tourPlaying = true
+        Tour.shared.play(over: window, dark: glassIsDark, page: { [weak self] in self?.pageArea(of: window) ?? window.frame }) { [weak self] in
+            self?.tourPlaying = false
+            done()
+        }
+    }
+
+    /// The page's rounded rectangle in the window, y down.
+    private func pageArea(of window: NSWindow) -> NSRect {
+        TourAnchors.page ?? NSRect(origin: .zero, size: window.frame.size)
+    }
+    var onboardingStep = 0
+    var askQuestion = ""
+    var askAnswer = ""
+    var askBusy = false
+    var askFocusRequest = 0
+
+    @ObservationIgnored let configuration: WKWebViewConfiguration
+    @ObservationIgnored private lazy var uiDelegate = PopupDelegate(model: self)
+    @ObservationIgnored private lazy var loginHandler = LoginMessageHandler(model: self)
+    @ObservationIgnored private lazy var navHandler = NavigationHandler(model: self)
+    /// Private tabs share one in-memory data store (cookies, cache, storage), gone when Cam quits.
+    @ObservationIgnored private lazy var privateConfiguration: WKWebViewConfiguration = {
+        let c = configuration.copy() as! WKWebViewConfiguration
+        c.websiteDataStore = .nonPersistent()
+        c.webExtensionController = nil                     // extensions never run in private tabs
+        return c
+    }()
+
+    func newPrivateTab() {
+        newTab(isPrivate: true)
+        focusAddressRequest += 1
+    }
+    @ObservationIgnored private lazy var notificationBridge = NotificationBridge(model: self)
+    @ObservationIgnored private lazy var mediaHandler = MediaHandler(model: self)
+
+    init() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()          // logins/cookies persist
+        // Without "Safari" in the UA some sites serve a degraded page.
+        config.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        config.preferences.isElementFullscreenEnabled = true
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false   // pop-ups only after a click
+        // Picture in Picture is off for apps embedding WebKit unless this preference is on (Safari
+        // turns it on too). It's not public API, so only set it if this WebKit has it.
+        if config.preferences.responds(to: NSSelectorFromString("_setAllowsPictureInPictureMediaPlayback:")) {
+            config.preferences.setValue(true, forKey: "allowsPictureInPictureMediaPlayback")
+        }
+        // Browser extensions (WebKit's Web Extension engine). Private tabs get a copy without it.
+        config.webExtensionController = ExtensionManager.shared.controller
+        configuration = config
+        Login.install(on: config.userContentController, handler: loginHandler)
+        config.userContentController.add(notificationBridge, name: "camNotify")   // page world
+        config.userContentController.add(mediaHandler, contentWorld: Login.world, name: "camMedia")
+        config.userContentController.addUserScript(Login.userScript)
+        buddy.model = self
+        race.model = self
+        if !restoreSession() { newTab() }
+        applyAdBlock()
+        // Every 15 s: save the session; put long-unseen tabs to sleep.
+        Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.housekeeping() }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveSession() }
+        }
+        // NSApp doesn't exist yet while the App struct is being created: hook up on the next runloop turn.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let app = NSApp else { return }
+                self.systemDark = app.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                self.applyDarkPages()
+                self.appearanceObservation = app.observe(\.effectiveAppearance) { [weak self] app, _ in
+                    Task { @MainActor in
+                        self?.systemDark = app.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: agent (Claude driving Cam through the control port)
+
+    var agentActive = false
+    /// Where Claude is acting, in the selected page's viewport CSS pixels.
+    var agentPoint: CGPoint?
+    var agentAction = ""
+    var agentLastClick = Date.distantPast
+    @ObservationIgnored private var agentLastActivity = Date.distantPast
+
+    /// Every control-port action lights the edges; they fade after a few quiet seconds.
+    func agentPing(_ action: String) {
+        agentActive = true
+        if !action.isEmpty { agentAction = action }
+        agentLastActivity = Date()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if Date().timeIntervalSince(agentLastActivity) >= 3.9 {
+                agentActive = false
+                agentPoint = nil
+                agentAction = ""
+            }
+        }
+    }
+
+    func agentMove(to point: CGPoint, action: String) {
+        agentPing(action)
+        agentPoint = point
+    }
+
+    func agentClicked() { agentLastClick = Date() }
+
+    // MARK: password vault
+
+    /// Saved logins for the selected page (only while a login form is visible).
+    var loginMatches: [LoginEntry] {
+        guard let tab = selected, tab.loginFormPresent else { return [] }
+        _ = Vault.shared.count
+        return Vault.shared.matches(for: tab.url)
+    }
+
+    /// Touch ID, then fill — re-checking the site right before filling.
+    func fill(_ entry: LoginEntry) async {
+        guard let tab = selected else { return }
+        let site = tab.url?.host.map(Vault.site)
+        guard !tabs.contains(where: { $0.agentScriptedSinceNav && $0.url?.host.map(Vault.site) == site }) else {
+            showToast(L("An agent ran scripts on this page. Reload it to fill passwords."))
+            return
+        }
+        guard !tab.webView.isLoading else { return }
+        guard await Vault.shared.authenticate(reason: L("Fill the saved password for \(entry.host)")) else { return }
+        guard !tab.webView.isLoading, !tab.agentScriptedSinceNav,
+              let s = Vault.eligible(tab.webView.url), Vault.site(entry.host) == s else { return }
+        // The page itself re-checks where it is (location), so a stale/pending URL can't redirect the fill.
+        let r = try? await tab.webView.callAsyncJavaScript(Login.fillJS,
+            arguments: ["username": entry.username, "password": entry.password, "site": s],
+            in: nil, contentWorld: Login.world)
+        if let d = r as? [String: Any], d["pass"] as? Bool == true || d["user"] as? Bool == true {
+            tab.vaultFilledSinceNav = true
+        }
+    }
+
+    func savePending(_ tab: Tab) {
+        guard let p = tab.pendingSave else { return }
+        Vault.shared.upsert(url: p.url, username: p.username, password: p.password)
+        tab.pendingSave = nil
+    }
+
+    /// Asks the AI about the selected page; shows the answer in the panel too.
+    @discardableResult
+    func ask(_ question: String) async -> String {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !askBusy else { return askAnswer }
+        askOpen = true
+        askQuestion = q
+        askBusy = true
+        askAnswer = ""
+        defer { askBusy = false }
+        guard let tab = selected else { return askAnswer }
+        // No page open (start page): a plain question, nothing from a page is sent.
+        guard tab.url != nil else {
+            do {
+                askAnswer = try await AI.complete(AIRequest(
+                    system: "You are Spark, a friendly helper built into the Cam browser. Answer briefly and concretely in short markdown.",
+                    prompt: q, tier: .smart))
+            } catch {
+                askAnswer = "⚠️ " + error.localizedDescription
+            }
+            return askAnswer
+        }
+        guard !tab.isPrivate else {
+            askAnswer = L("Spark is off in private tabs: nothing from them is sent to an AI.")
+            return askAnswer
+        }
+        let text = (try? await tab.webView.callAsyncJavaScript(
+            "return document.body ? document.body.innerText : ''", arguments: [:], contentWorld: .defaultClient)) as? String ?? ""
+        do {
+            askAnswer = try await AskEngine.ask(question: q, title: tab.title,
+                                                url: tab.url?.absoluteString ?? "", pageText: text)
+        } catch {
+            askAnswer = "⚠️ " + error.localizedDescription
+        }
+        return askAnswer
+    }
+
+    var selected: Tab? { tabs.first { $0.id == selectedID } ?? tabs.first }
+
+    @discardableResult
+    func newTab(url: URL? = nil, configuration: WKWebViewConfiguration? = nil, select: Bool = true,
+                isPrivate: Bool = false) -> Tab {
+        let tab = Tab(configuration: configuration ?? (isPrivate ? privateConfiguration : self.configuration), isPrivate: isPrivate)
+        wire(tab)
+        let insertAt = (tabs.firstIndex { $0.id == selectedID }).map { $0 + 1 } ?? tabs.count
+        Motion.run(Motion.snappy) {
+            tabs.insert(tab, at: insertAt)
+            if select { selectedID = tab.id }
+        }
+        if !isPrivate { ExtensionManager.shared.tabOpened(tab) }
+        if let url { tab.load(url) }
+        else if !isPrivate, let home = StartPageSettings.shared.newTabTarget { tab.load(home) }
+        return tab
+    }
+
+    private func wire(_ tab: Tab) {
+        tab.uiDelegate = uiDelegate
+        tab.navigationDelegate = navHandler
+        tab.onTitleChange = { [weak self] in self?.updateDockBadge() }
+        tab.onURLChange = { [weak self, weak tab] u in
+            guard let self, let tab, self.selected?.id == tab.id else { return }
+            self.race.pageChanged(u)
+        }
+        tab.onPageLoaded = { [weak self] t in
+            // Belt and braces: when the visible page finishes loading, the address bar shows it.
+            if let self, self.selected?.id == t.id { self.syncAddressBar(to: t.url) }
+            guard !t.isPrivate else { return }
+            self?.history.record(url: t.url, title: t.title)
+            self?.scheduleSessionSave()
+        }
+    }
+
+    // MARK: session restore & sleeping tabs
+
+    private static let sessionKey = "session"
+    @ObservationIgnored private var sessionDirty = false
+    @ObservationIgnored private var sessionSaveTask: Task<Void, Never>?
+
+    /// Saves half a second after the last change (opening/closing/switching tabs, a page loading),
+    /// so even a crash or force-quit keeps your tabs. Coalesces bursts into one write.
+    private func scheduleSessionSave() {
+        sessionDirty = true
+        sessionSaveTask?.cancel()
+        sessionSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            saveSession()
+        }
+    }
+
+    func saveSession() {
+        let list = tabs.compactMap { t -> [String: String]? in
+            guard !t.isPrivate, let u = t.url?.absoluteString else { return nil }
+            return ["url": u, "title": t.title]
+        }
+        let sel = tabs.filter { $0.url != nil && !$0.isPrivate }.firstIndex { $0.id == selectedID } ?? 0
+        UserDefaults.standard.set(["tabs": list, "selected": sel], forKey: Self.sessionKey)
+        sessionDirty = false
+    }
+
+    /// Restores last session's tabs asleep; only the selected one loads.
+    private func restoreSession() -> Bool {
+        guard let d = UserDefaults.standard.dictionary(forKey: Self.sessionKey),
+              let list = d["tabs"] as? [[String: String]], !list.isEmpty else { return false }
+        for item in list {
+            guard let s = item["url"], let u = URL(string: s) else { continue }
+            let tab = Tab(configuration: configuration, restoring: u, title: item["title"])
+            wire(tab)
+            tabs.append(tab)
+        }
+        guard !tabs.isEmpty else { return false }
+        let sel = min(max(0, d["selected"] as? Int ?? 0), tabs.count - 1)
+        selectedID = tabs[sel].id
+        return true
+    }
+
+    private var housekeepingTick = 0
+    private func housekeeping() {
+        if sessionDirty { saveSession() }
+        if !usageOpen { sampleUsage() }        // sidebar total + runaway-tab check (a few syscalls)
+        housekeepingTick += 1
+        guard housekeepingTick % 4 == 0 else { return }      // once a minute
+        let cutoff = Date().addingTimeInterval(-10 * 60)     // unseen for 10 minutes
+        let notifying = Set(SitePermissions.notifications.filter { $0.value == "granted" }.keys)
+        for tab in tabs where tab.id != selectedID && !tab.isAsleep && tab.url != nil && tab.lastActive < cutoff {
+            // Sites allowed to notify (WhatsApp, Gmail…) must stay awake or they can't.
+            if let h = tab.url?.host, notifying.contains(h) { continue }
+            // Never put a tab playing sound/video to sleep.
+            tab.webView.requestMediaPlaybackState { state in
+                MainActor.assumeIsolated {
+                    if state == .none || state == .paused { tab.sleep() }
+                }
+            }
+        }
+    }
+
+    // MARK: find in page & zoom
+
+    func find(backwards: Bool = false) {
+        guard let w = selected?.webView, !findText.isEmpty else { findNotFound = false; return }
+        let cfg = WKFindConfiguration()
+        cfg.backwards = backwards
+        cfg.wraps = true
+        cfg.caseSensitive = false
+        w.find(findText, configuration: cfg) { [weak self] result in
+            MainActor.assumeIsolated { self?.findNotFound = !result.matchFound }
+        }
+    }
+
+    func zoom(_ delta: Double?) {
+        guard let w = selected?.webView else { return }
+        let steps: [Double] = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+        let cur = w.pageZoom
+        let next: Double
+        if let delta {
+            next = delta > 0 ? (steps.first { $0 > cur + 0.001 } ?? 3) : (steps.last { $0 < cur - 0.001 } ?? 0.5)
+        } else {
+            next = 1
+        }
+        w.pageZoom = next
+        showToast("%\(Int((next * 100).rounded()))")
+    }
+
+    func showToast(_ text: String) {
+        toastID += 1
+        let id = toastID
+        toast = text
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.2))
+            if toastID == id { toast = nil }
+        }
+    }
+
+    func close(_ tab: Tab) {
+        guard let i = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        tab.webView.stopLoading()
+        rememberClosed(tab, at: i)
+        ExtensionManager.shared.tabClosed(tab)
+        Motion.run(Motion.snappy) { tabs.remove(at: i) }
+        updateDockBadge()
+        if tabs.isEmpty {
+            newTab()
+            focusAddressRequest += 1
+        } else if selectedID == tab.id {
+            Motion.run(Motion.snappy) { selectedID = tabs[min(i, tabs.count - 1)].id }
+        }
+    }
+
+    func closeSelected() { if let s = selected { close(s) } }
+
+    func select(offset: Int) {
+        guard let s = selected, let i = tabs.firstIndex(where: { $0.id == s.id }) else { return }
+        Motion.run(Motion.snappy) { selectedID = tabs[(i + offset + tabs.count) % tabs.count].id }
+    }
+
+    func select(index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        Motion.run(Motion.snappy) { selectedID = tabs[index].id }
+    }
+
+    /// What the user typed in the address bar → load it in the current tab.
+    func submit(_ input: String) {
+        guard let url = AddressResolver.url(for: input) else { return }
+        if let tab = selected { tab.load(url) } else { newTab(url: url) }
+    }
+}
+
+/// target=_blank links and window.open() → open as a new tab.
+final class PopupDelegate: NSObject, WKUIDelegate {
+    weak var model: BrowserModel?
+    init(model: BrowserModel) { self.model = model }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        MainActor.assumeIsolated { () -> WKWebView? in
+            // WebKit loads the request into the view we return (same configuration as the opener).
+            let opener = model?.tabs.first { $0.webView === webView }
+            return model?.newTab(configuration: configuration, isPrivate: opener?.isPrivate ?? false).webView
+        }
+    }
+}

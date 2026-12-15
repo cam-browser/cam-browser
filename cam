@@ -1,0 +1,11 @@
+#!/bin/bash
+# Talk to a running Cam from the shell (needs Cam open and Settings → Agents → "Let AI agents use Cam" on).
+# Usage: ./cam GET /tabs | ./cam POST /open '{"url":"github.com"}' | ./cam GET /screenshot > s.png
+CFG="$HOME/Library/Application Support/Cam Browser/control.json"
+read -r PORT TOKEN < <(/usr/bin/python3 -c 'import json,sys;c=json.load(open(sys.argv[1]));print(c["port"],c["token"])' "$CFG")
+M=${1:-GET}; P=${2:-/tabs}; B=${3:-}
+if [ -n "$B" ]; then
+  curl -s -X "$M" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary "$B" "http://127.0.0.1:$PORT$P"
+else
+  curl -s -X "$M" -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT$P"
+fi

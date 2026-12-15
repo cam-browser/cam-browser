@@ -1,0 +1,25 @@
+# Build output
+.build/
+build/
+*.dmg
+.swiftpm/
+xcuserdata/
+DerivedData/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Secrets and signing material (never commit these)
+.env*
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+sparkle_private*
+*_ed25519*
+
+# Local AI-agent settings
+.claude/

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Hardened runtime exceptions Cam needs. Nothing else (no JIT, no unsigned memory,
+     no disabled library validation): WebKit's JIT runs in Apple's own WebContent process. -->
+<plist version="1.0"><dict>
+  <!-- Websites you allow can use the camera / microphone (video calls). -->
+  <key>com.apple.security.device.camera</key><true/>
+  <key>com.apple.security.device.audio-input</key><true/>
+  <!-- "Save to Notes" in Magnet uses AppleScript (macOS asks first). -->
+  <key>com.apple.security.automation.apple-events</key><true/>
+</dict></plist>

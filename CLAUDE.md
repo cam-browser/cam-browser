@@ -70,7 +70,7 @@ AI agent drive the browser.
 | `AgentOverlay.swift` | Orange edge glow (Core Animation) + mascot **Spark** shown while an agent drives Cam |
 | `Automation.swift` | Page map (`data-cam-ref`), real `NSEvent` clicks/keys/typing (`isTrusted == true`), wait |
 | `ControlServer.swift` | HTTP control port `127.0.0.1:47810`, token auth, all routes |
-| `Vault.swift` / `Login.swift` | Password vault (AES-GCM file + Keychain key, Touch ID), CSV import from Apple Passwords, login detection/fill/save in an isolated JS world |
+| `Vault.swift` / `Login.swift` | Password vault (AES-GCM file + Keychain key, Touch ID), CSV import from Apple Passwords, login detection/fill/save in an isolated JS world. Detection: a visible, unfilled password field, or a username/e-mail field with a sign-in hint (`signsIn`); never an e-mail field alone |
 | `AdBlock.swift` | `WKContentRuleList` ad/tracker blocking + YouTube ad skipper script |
 | `Downloads.swift` | `WKDownload` → `~/Downloads`, progress list |
 | `History.swift` | History JSON, address suggestions, most-visited tiles |

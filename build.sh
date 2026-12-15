@@ -7,7 +7,7 @@
 #   CAM_SIGN_IDENTITY="Apple Development: Jane Doe (ABCDE12345)" ./build.sh
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${CAM_VERSION:-0.1.0}"
+VERSION="${CAM_VERSION:-0.1.1}"
 BUILD_NUMBER="${CAM_BUILD:-1}"
 
 swift build -c release

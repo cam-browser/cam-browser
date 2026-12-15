@@ -3,7 +3,7 @@
 #   build/Cam-<version>.dmg and build/Cam.dmg (drag Cam into Applications), plus .sha256 files
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${CAM_VERSION:-0.1.0}"
+VERSION="${CAM_VERSION:-0.1.1}"
 CAM_VERSION="$VERSION" ./build.sh
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT

@@ -18,6 +18,10 @@ enum Login {
       const post = m => { try { webkit.messageHandlers.camLogin.postMessage(m); } catch (e) {} };
       const visible = el => { const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
+      // Really on screen: not faded out, off to the side, or inside a closed/inert dialog.
+      const shown = el => visible(el) && !el.disabled && !el.closest('[inert],[aria-hidden=true]') &&
+        (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) &&
+        el.getBoundingClientRect().right > 0;
       const pwFields = () => [...document.querySelectorAll('input[type=password]')].filter(visible);
       const userLike = () => [...document.querySelectorAll(
         'input[autocomplete~=username],input[type=email],input[name*=user i],input[name*=email i],input[id*=user i],input[id*=email i]')]
@@ -28,9 +32,22 @@ enum Login {
         const before = inputs.filter(i => i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING);
         return before.pop() || null;
       };
+      // An e-mail box alone is not a sign-in: settings, newsletter and contact forms have one too.
+      const loginWords = /(?<!b)log[io]n|(?<![a-z])log[-_ ]in(?![a-z])|(?<![a-z])sign[-_ ]?[io]n(?!g)|(?<![a-z])auth(?!or)|\bsso\b|giri[sş]|oturum/i;
+      const signsIn = el => {
+        const auto = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+        if (auto.includes('username') || auto.includes('webauthn')) return true;
+        const f = el.form;
+        return loginWords.test([location.hostname, location.pathname, el.name, el.id,
+          f && f.id, f && f.getAttribute('name'), f && f.getAttribute('action'), f && f.className].join(' '));
+      };
+      // A field Cam has filled needs no second offer, unless the page empties it again.
+      const open = el => shown(el) && !el.readOnly && !(el.__camFilled && el.value);
+      const newPassword = el => /new-password/i.test(el.getAttribute('autocomplete') || '');
       let last = null;
       const scan = () => {
-        const has = pwFields().length > 0 || userLike().length > 0;
+        const all = pwFields().filter(shown), pw = all.filter(p => !newPassword(p));
+        const has = all.length ? pw.some(open) : userLike().some(u => open(u) && signsIn(u));
         if (has !== last) { last = has; post({ type: 'form', has }); }
       };
       const capture = () => {
@@ -47,8 +64,14 @@ enum Login {
       document.addEventListener('keydown', e => {
         if (e.isTrusted && e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') capture();
       }, true);
-      let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(scan, 300); })
-        .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'style', 'class'] });
+      // Throttled, not debounced: a page that never stops moving must still be looked at.
+      let t = null; const soon = () => { if (t === null) t = setTimeout(() => { t = null; scan(); }, 300); };
+      window.__camLoginScan = soon;
+      new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, attributes: true,
+        attributeFilter: ['type', 'style', 'class', 'hidden', 'open', 'inert', 'aria-hidden', 'disabled', 'readonly'] });
+      for (const e of ['transitionend', 'animationend', 'input']) document.addEventListener(e, soon, true);
+      addEventListener('popstate', soon);
+      addEventListener('pageshow', e => { if (e.persisted) { last = null; soon(); } });
       scan();
     })();
     """#
@@ -62,15 +85,15 @@ enum Login {
     const visible = el => { const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    const put = (el, v) => { el.focus(); setter.call(el, v);
+    const put = (el, v) => { el.focus(); setter.call(el, v); el.__camFilled = true;
       el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
     const pw = [...document.querySelectorAll('input[type=password]')].find(visible);
     let u = pw && window.__camUserFor ? window.__camUserFor(pw) : null;
     if (!u) u = [...document.querySelectorAll(
       'input[autocomplete~=username],input[type=email],input[name*=user i],input[name*=email i]')].find(visible) || null;
-    if (u && username && !u.value) put(u, username);
-    else if (u && username && u.value !== username) put(u, username);
+    if (u && username) { if (u.value !== username) put(u, username); else u.__camFilled = true; }
     if (pw) put(pw, password);
+    if (window.__camLoginScan) window.__camLoginScan();
     return { user: !!u, pass: !!pw };
     """#
 

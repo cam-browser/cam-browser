@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- **Password vault**: "Fill with Touch ID" no longer stays on screen after you sign in. An ordinary e-mail box
+  (settings, newsletter, contact form) is no longer mistaken for a sign-in form, and the offer goes away once Cam
+  has filled the form or the sign-in window closes or fades out.
+
 ## 0.1.0 (first public release)
 
 The first public version of Cam: a native Liquid Glass browser for macOS.

@@ -5,13 +5,51 @@ set -euo pipefail
 cd "$(dirname "$0")"
 VERSION="${CAM_VERSION:-0.1.1}"
 CAM_VERSION="$VERSION" ./build.sh
-STAGE=$(mktemp -d)
-trap 'rm -rf "$STAGE"' EXIT
+WORK=$(mktemp -d); STAGE="$WORK/stage"; mkdir "$STAGE"
+trap 'rm -rf "$WORK"' EXIT
 cp -R build/Cam.app "$STAGE/Cam.app"
 ln -s /Applications "$STAGE/Applications"
 DMG="build/Cam-$VERSION.dmg"
 rm -f "$DMG"
-hdiutil create -volname "Cam $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
+mkdir "$STAGE/.background"
+cp icon/dmg-background.tiff "$STAGE/.background/background.tiff"
+
+# Finder keeps a window's look in the disk image itself, so lay it out on a writable copy first.
+# Without permission to control Finder (or on a machine without one) the image is plain but works.
+RW="$WORK/rw.dmg"; VOL="Cam $VERSION"
+[ ! -e "/Volumes/$VOL" ] || { echo "Eject \"$VOL\" first."; exit 1; }
+hdiutil create -volname "$VOL" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$RW" >/dev/null
+hdiutil attach "$RW" -readwrite -noautoopen -quiet
+osascript - "$VOL" <<'APPLESCRIPT' >/dev/null || echo "Finder layout skipped."
+on run argv
+  tell application "Finder"
+    tell disk (item 1 of argv)
+      open
+      set w to container window
+      set current view of w to icon view
+      set toolbar visible of w to false
+      set statusbar visible of w to false
+      set pathbar visible of w to false
+      set bounds of w to {240, 140, 900, 592}
+      set o to icon view options of w
+      set arrangement of o to not arranged
+      set icon size of o to 112
+      set text size of o to 13
+      set background picture of o to file ".background:background.tiff"
+      set position of item "Cam.app" to {170, 178}
+      set position of item "Applications" to {490, 178}
+      set extension hidden of item "Cam.app" to true
+      update without registering applications
+      delay 2
+      close
+    end tell
+  end tell
+end run
+APPLESCRIPT
+sync
+for _ in 1 2 3 4 5; do hdiutil detach "/Volumes/$VOL" -quiet && break; sleep 1; done
+[ ! -e "/Volumes/$VOL" ] || { echo "Couldn't eject the working image."; exit 1; }
+hdiutil convert "$RW" -format UDZO -ov -o "$DMG" >/dev/null
 # Release assets: a versioned DMG plus a stable "Cam.dmg" (what install.sh and the
 # releases/latest/download/Cam.dmg link fetch), each with a SHA-256 checksum file.
 cp "$DMG" build/Cam.dmg

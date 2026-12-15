@@ -11,6 +11,7 @@ AI agent drive the browser.
 - `./build.sh` → `swift build -c release`, assembles `build/Cam.app` (Info.plist written inline, icon,
   MCP server, localizations), signs ad-hoc (or with `CAM_SIGN_IDENTITY`). It installs nothing.
 - `./make-dmg.sh` → `build/Cam-<version>.dmg` and `build/Cam.dmg` + `.sha256` files (unsigned, not notarized). Upload all four to a GitHub release.
+  The window's look (picture `icon/dmg-background.tiff`, drawn by `icon/MakeDMGBackground.swift`; icon positions in the script) is set by Finder over AppleScript: the first run asks to control Finder, without it the image is plain.
 - `install.sh` (users: `curl -fsSL …/install.sh | bash`) downloads `releases/latest/download/Cam.dmg`, verifies the checksum, replaces only an app whose bundle id is `app.cam.browser`. Test with `CAM_INSTALL_BASE` (local server) and `CAM_INSTALL_DIR` (temp folder).
 - The repository is `cam-browser/cam-browser`; a fork changes it in `AppIdentity.githubRepo`, `install.sh` and README.
 - Release: bump `CAM_VERSION`, update CHANGELOG, `CAM_VERSION=x.y.z ./make-dmg.sh`, tag `vx.y.z`, upload the two DMGs and their `.sha256` files.

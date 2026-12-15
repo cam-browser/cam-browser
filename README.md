@@ -2,16 +2,29 @@
 
 **A native Liquid Glass browser for macOS, whose AI helper is free and runs on your Mac.**
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)](#requirements)
-[![Apple silicon](https://img.shields.io/badge/Apple%20silicon-arm64-555)](#requirements)
+### [⬇ Download Cam.dmg](https://github.com/cam-browser/cam-browser/releases/latest/download/Cam.dmg)
+
+3.4 MB · free and open source · macOS 26 or later on Apple silicon · [all releases](https://github.com/cam-browser/cam-browser/releases)
+· [first launch from the DMG needs one extra step](#install)
+
+![Cam in motion: the window takes each page's colour, turns from frosted to fully clear, and follows Dark Mode](docs/demo.webp)
+
+Or install it with one command in Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/install.sh | bash
+```
+
+- **Real Liquid Glass.** The window takes the colour of the page. One slider goes from frosted to fully clear.
+- **AI on your Mac.** Spark answers questions about the page with Apple Intelligence: free, and nothing leaves your Mac. Claude, OpenAI or a local model work too.
+- **Private by default.** Common ads and trackers blocked, cookie banners rejected, links cleaned, no telemetry. Passwords open with Touch ID.
+- **Native and small.** Swift and WebKit, no Electron, no Chromium. Opens in under half a second and runs many of your Chrome extensions.
+
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
 [![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)](PRIVACY.md)
 
-Cam is a small browser written in Swift (SwiftUI + WebKit; no Electron, no Chromium). The window is
-real Liquid Glass tinted by the page you're on, tabs live in a sidebar or a Safari-like top bar, and
-a little helper called **Spark** can answer questions about any page, using Apple's on-device model
-by default or the AI service you choose.
+"Cam" means *glass* in Turkish. [All features](#features) · [Benchmarks](#benchmarks) · [Install help](#install) · [Let AI agents use it](#let-ai-agents-use-cam) · [Known gaps](#known-gaps)
 
 ![Cam's start page: a clear glass window over the desktop picture](docs/start-page.png)
 

@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/instal
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
 [![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)](PRIVACY.md)
 
-"Cam" means *glass* in Turkish. [All features](#features) · [Benchmarks](#benchmarks) · [Install help](#install) · [Let AI agents use it](#let-ai-agents-use-cam) · [Known gaps](#known-gaps)
+"Cam" means *glass* in Turkish. [All features](#features) · [Benchmarks](#benchmarks) · [Install help](#install) · [Let AI agents use it](#let-ai-agents-use-cam) · [Known gaps](#known-gaps) · [Website](https://cam-browser.github.io)
 
 ![Cam's start page: a clear glass window over the desktop picture](docs/start-page.png)
 

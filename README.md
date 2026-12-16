@@ -2,6 +2,8 @@
 
 **A native Liquid Glass browser for macOS, whose AI helper is free and runs on your Mac.**
 
+**Website:** [cam-browser.github.io](https://cam-browser.github.io/)
+
 ### [⬇ Download Cam.dmg](https://github.com/cam-browser/cam-browser/releases/latest/download/Cam.dmg)
 
 3.4 MB · free and open source · macOS 26 or later on Apple silicon · [all releases](https://github.com/cam-browser/cam-browser/releases)

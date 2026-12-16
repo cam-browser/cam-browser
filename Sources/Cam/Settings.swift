@@ -148,7 +148,7 @@ struct GeneralSettings: View {
 struct AISettingsView: View {
     @Bindable var ai = AISettings.shared
     @Bindable var draft = SettingsDraft.shared
-    @Bindable var templates = MagnetTemplates.shared
+    private let templates = MagnetTemplates.shared
 
     var body: some View {
         Form {
@@ -220,14 +220,14 @@ struct AISettingsView: View {
             }
 
             Section {
-                ForEach($templates.items) { $t in
+                ForEach(templates.items) { t in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            TextField("Name", text: $t.name).font(.body.weight(.semibold)).labelsHidden()
-                            Button(role: .destructive) { templates.items.removeAll { $0.id == t.id } } label: { Image(systemName: "trash") }
+                            TextField("Name", text: templates.text(t, \.name)).font(.body.weight(.semibold)).labelsHidden()
+                            Button(role: .destructive) { templates.remove(t.id) } label: { Image(systemName: "trash") }
                                 .buttonStyle(.borderless)
                         }
-                        TextField("Instruction", text: $t.instruction, axis: .vertical).lineLimit(2...5).font(.caption).labelsHidden()
+                        TextField("Instruction", text: templates.text(t, \.instruction), axis: .vertical).lineLimit(2...5).font(.caption).labelsHidden()
                     }
                 }
                 HStack {

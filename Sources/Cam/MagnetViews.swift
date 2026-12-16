@@ -39,6 +39,18 @@ final class MagnetTemplates {
     }
 
     func resetToDefaults() { items = Self.defaults }
+
+    func remove(_ id: UUID) { items.removeAll { $0.id == id } }
+
+    /// A field of one template, found by its id each time: a row that is on its way out
+    /// (deleted, or replaced by the defaults) reads its last value and writes nowhere.
+    func text(_ t: MagnetTemplate, _ field: WritableKeyPath<MagnetTemplate, String>) -> Binding<String> {
+        Binding(get: { (self.items.first { $0.id == t.id } ?? t)[keyPath: field] },
+                set: { new in
+                    guard let i = self.items.firstIndex(where: { $0.id == t.id }), self.items[i][keyPath: field] != new else { return }
+                    self.items[i][keyPath: field] = new
+                })
+    }
 }
 
 /// Sidebar Magnet panel: cards, drop target, "find more sources" and "merge".

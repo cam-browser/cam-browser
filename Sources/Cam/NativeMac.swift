@@ -97,6 +97,7 @@ enum MiddleClick {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { e in
             guard e.buttonNumber == 2, let model = BrowserModel.current, let window = e.window,
                   window === WindowConfigurator.lights.window, window.attachedSheet == nil,
+                  !model.bar.open,          // the command bar lies over the tabs
                   let tab = areas.allObjects.first(where: {
                       // Its own bounds, cut to what the list shows: views don't clip, so visibleRect alone is the whole strip.
                       $0.window === window && $0.bounds.intersection($0.visibleRect).contains($0.convert(e.locationInWindow, from: nil))

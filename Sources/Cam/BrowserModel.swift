@@ -160,6 +160,7 @@ final class Tab: Identifiable {
     /// page itself. Dropping the web view isn't enough: a popped-out video, or anything still holding the view
     /// for a moment, would keep playing with no tab left to stop it from.
     func retire() {
+        NowPlaying.shared.ended(self)
         observations = []
         let w = webView
         w.navigationDelegate = nil
@@ -915,7 +916,6 @@ final class BrowserModel {
         }
         rememberClosed(tab, at: i)
         if !tab.noExtensions { ExtensionManager.shared.tabClosed(tab) }
-        NowPlaying.shared.ended(tab)
         tab.retire()
         Motion.run(Motion.snappy) { tabs.remove(at: i) }
         updateDockBadge()

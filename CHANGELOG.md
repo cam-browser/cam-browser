@@ -4,6 +4,9 @@
 
 - **Command bar (⌘T)**: a full address (pasting `https://…`) opens the page. In 0.2.0 it was sent to your search
   engine as a search instead. The address bar (⌘L) was never affected.
+- After a YouTube ad your own playback speed comes back (it was reset to 1×).
+- A box closed as an empty ad space comes back whenever it gets real content, however late.
+- Closing a Peek also clears it from Control Center. Middle-click does nothing to tabs under the open command bar.
 
 ## 0.2.0
 

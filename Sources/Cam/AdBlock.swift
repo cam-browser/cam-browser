@@ -98,13 +98,15 @@ enum AdBlock {
         if ((el.innerText || '').split('\n').some(l => l.trim() && !label.test(l.trim()))) return false;
         return ![...el.querySelectorAll(media)].some(m => { const r = m.getBoundingClientRect(); return r.width > 2 && r.height > 2; });
       };
-      const closed = new Set();
+      const closed = new Map();                            // box → its own inline display, to give back exactly
+      const filled = () => { for (const [el, was] of closed) {
+        if ((el.textContent || '').trim().length > 40 || el.querySelector('img[src], img[srcset], video, iframe[src^="http"]')) {
+          if (was[0]) el.style.setProperty('display', was[0], was[1]); else el.style.removeProperty('display');
+          closed.delete(el); } } };
+      const watch = new MutationObserver(filled);          // also long after the last pass
       const pass = () => {
-        for (const el of closed) {                        // filled after all: give it back
-          if ((el.textContent || '').trim().length > 40 || el.querySelector('img[src], video, iframe[src^="http"]')) {
-            el.style.removeProperty('display'); closed.delete(el); }
-        }
-        const ads = new Set(closed);
+        filled();
+        const ads = new Set(closed.keys());
         for (const el of document.querySelectorAll('[id*="ad" i], [class*="ad" i], [id*="dfp" i], [id*="gpt" i], [class*="mpu" i], [id*="taboola" i], [id*="outbrain" i]')) {
           if (named(el) && !/^(HTML|BODY|MAIN|ARTICLE|HEADER|NAV|FORM)$/.test(el.tagName) && (tall(el) < 1 || empty(el))) ads.add(el);
         }
@@ -115,7 +117,9 @@ enum AdBlock {
             ads.add(p);
           }
         }
-        for (const el of ads) if (!closed.has(el) && tall(el) >= 20) { el.style.setProperty('display', 'none', 'important'); closed.add(el); }
+        for (const el of ads) if (!closed.has(el) && tall(el) >= 20) {
+          closed.set(el, [el.style.getPropertyValue('display'), el.style.getPropertyPriority('display')]);
+          el.style.setProperty('display', 'none', 'important'); watch.observe(el, { childList: true, subtree: true, characterData: true }); }
       };
       [300, 1500, 4000, 9000, 20000].forEach(t => setTimeout(pass, t));
     })();
@@ -151,7 +155,7 @@ enum AdBlock {
       st.textContent = css;
       (document.head || document.documentElement).appendChild(st);
       const skips = '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button';
-      let inAd = false, iMuted = false, watched = null, mo = null;
+      let inAd = false, iMuted = false, rate = 1, watched = null, mo = null;
       const tick = () => {
         const player = document.querySelector('.html5-video-player');
         if (player && player !== watched) {          // react at once when the player says "ad", not at the next tick
@@ -164,7 +168,7 @@ enum AdBlock {
         const v = player && player.querySelector('video');
         for (const b of document.querySelectorAll(skips)) b.click();
         if (ad && v) {
-          if (!inAd) { inAd = true; iMuted = !v.muted; }
+          if (!inAd) { inAd = true; iMuted = !v.muted; if (v.playbackRate !== 16) rate = v.playbackRate || 1; }
           v.muted = true;
           // Only as far as the ad has arrived: jumping past that leaves the player waiting, stuck, for about ten seconds.
           const b = v.buffered, end = b.length ? b.end(b.length - 1) : 0;
@@ -172,7 +176,7 @@ enum AdBlock {
           if (v.playbackRate !== 16) v.playbackRate = 16;
         } else if (inAd) {
           inAd = false;
-          if (v) { if (v.playbackRate === 16) v.playbackRate = 1; if (iMuted) v.muted = false; }
+          if (v) { if (v.playbackRate === 16) v.playbackRate = rate; if (iMuted) v.muted = false; }
         }
       };
       setInterval(tick, 250);

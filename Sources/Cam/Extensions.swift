@@ -78,8 +78,8 @@ final class ExtensionManager: NSObject {
     func start(model: BrowserModel) {
         self.model = model
         controller.didOpenWindow(window)
-        for t in model.tabs where !t.isPrivate { controller.didOpenTab(adapter(for: t)) }
-        if let s = model.selected, !s.isPrivate { controller.didActivateTab(adapter(for: s)) }
+        for t in model.tabs where !t.noExtensions { controller.didOpenTab(adapter(for: t)) }
+        if let s = model.selected, !s.noExtensions { controller.didActivateTab(adapter(for: s)) }
         controller.didFocusWindow(window)
         for item in items where item.enabled && item.approved { Task { await load(item) } }
     }
@@ -224,11 +224,12 @@ final class ExtensionManager: NSObject {
     }
 
     func action(for ctx: WKWebExtensionContext) -> WKWebExtension.Action? {
-        ctx.action(for: model?.selected.flatMap { $0.isPrivate ? nil : adapter(for: $0) })
+        ctx.action(for: model?.selected.flatMap { $0.noExtensions ? nil : adapter(for: $0) })
     }
 
     func perform(_ ctx: WKWebExtensionContext) {
         if model?.selected?.isPrivate == true { model?.showToast(L("Extensions are off in private tabs.")); return }
+        if model?.selected?.isolated == true { model?.showToast(L("Extensions are off in spaces with their own logins.")); return }
         ctx.performAction(for: model?.selected.map { adapter(for: $0) })
     }
 
@@ -242,7 +243,7 @@ final class ExtensionManager: NSObject {
     }
 
     func tabOpened(_ tab: Tab) {
-        guard model != nil, !tab.isPrivate else { return }   // before start(), start() announces existing tabs
+        guard model != nil, !tab.noExtensions else { return }   // before start(), start() announces existing tabs
         controller.didOpenTab(adapter(for: tab))
     }
 
@@ -252,8 +253,8 @@ final class ExtensionManager: NSObject {
     }
 
     func tabActivated(_ tab: Tab, previous: Tab?) {
-        guard model != nil, !tab.isPrivate else { return }
-        controller.didActivateTab(adapter(for: tab), previousActiveTab: previous.flatMap { $0.isPrivate ? nil : adapter(for: $0) })
+        guard model != nil, !tab.noExtensions else { return }
+        controller.didActivateTab(adapter(for: tab), previousActiveTab: previous.flatMap { $0.noExtensions ? nil : adapter(for: $0) })
         actionRevision += 1
     }
 
@@ -263,7 +264,7 @@ final class ExtensionManager: NSObject {
     }
 
     func userGesture(in tab: Tab) {
-        guard !tab.isPrivate else { return }
+        guard !tab.noExtensions else { return }
         for ctx in contexts.values { ctx.userGesturePerformed(in: adapter(for: tab)) }
     }
 
@@ -451,10 +452,10 @@ final class ExtTab: NSObject, WKWebExtensionTab {
         onMain { guard let tab, let m = manager?.model else { return 0 }; return m.tabs.firstIndex { $0.id == tab.id } ?? 0 }
     }
     func webView(for context: WKWebExtensionContext) -> WKWebView? {
-        onMain { guard let tab, !tab.isPrivate, !tab.isAsleep else { return nil }; return tab.webView }
+        onMain { guard let tab, !tab.noExtensions, !tab.isAsleep else { return nil }; return tab.webView }
     }
-    func title(for context: WKWebExtensionContext) -> String? { onMain { tab?.isPrivate == true ? nil : tab?.title } }
-    func url(for context: WKWebExtensionContext) -> URL? { onMain { tab?.isPrivate == true ? nil : tab?.url } }
+    func title(for context: WKWebExtensionContext) -> String? { onMain { tab?.noExtensions == true ? nil : tab?.title } }
+    func url(for context: WKWebExtensionContext) -> URL? { onMain { tab?.noExtensions == true ? nil : tab?.url } }
     func isLoadingComplete(for context: WKWebExtensionContext) -> Bool { onMain { !(tab?.isLoading ?? false) } }
     func isPlayingAudio(for context: WKWebExtensionContext) -> Bool { onMain { tab?.isPlayingAudio ?? false } }
     func isMuted(for context: WKWebExtensionContext) -> Bool { onMain { tab?.isMuted ?? false } }
@@ -493,7 +494,7 @@ final class ExtTab: NSObject, WKWebExtensionTab {
     func takeSnapshot(using configuration: WKSnapshotConfiguration, for context: WKWebExtensionContext,
                       completionHandler: @escaping (NSImage?, (any Error)?) -> Void) {
         onMain {
-            guard let w = tab?.webView, tab?.isPrivate == false else { completionHandler(nil, nil); return }
+            guard let w = tab?.webView, tab?.noExtensions == false else { completionHandler(nil, nil); return }
             w.takeSnapshot(with: configuration) { img, err in completionHandler(img, err) }
         }
     }
@@ -508,10 +509,10 @@ final class ExtWindow: NSObject, WKWebExtensionWindow {
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
         onMain { guard let m = manager, let model = m.model else { return [] }
-            return model.tabs.filter { !$0.isPrivate }.map { m.adapter(for: $0) } }
+            return model.tabs.filter { !$0.noExtensions }.map { m.adapter(for: $0) } }
     }
     func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? {
-        onMain { guard let m = manager, let s = m.model?.selected, !s.isPrivate else { return nil }; return m.adapter(for: s) }
+        onMain { guard let m = manager, let s = m.model?.selected, !s.noExtensions else { return nil }; return m.adapter(for: s) }
     }
     func windowType(for context: WKWebExtensionContext) -> WKWebExtension.WindowType { .normal }
     func windowState(for context: WKWebExtensionContext) -> WKWebExtension.WindowState {

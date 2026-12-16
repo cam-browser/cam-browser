@@ -61,6 +61,20 @@ struct GeneralSettings: View {
                     Button("Make Cam the Default Browser") { model.makeDefaultBrowser() }
                 }
             }
+            Section("Tabs and the command bar") {
+                Toggle("⌘T opens the command bar", isOn: Binding(get: { TabSettings.shared.commandBar },
+                                                                  set: { TabSettings.shared.commandBar = $0 }))
+                Text("One field for addresses, searches, open tabs and commands. Off: ⌘T opens a new tab page.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Picker("Archive tabs not looked at for", selection: Binding(get: { model.archive.afterHours },
+                                                                             set: { model.archive.afterHours = $0 })) {
+                    ForEach(ArchiveStore.choices, id: \.1) { Text($0.0).tag($0.1) }
+                }
+                Text("Archived tabs close but aren't lost: find them under Spaces → Archived Tabs. Pinned tabs, private tabs and tabs playing something are never archived.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Pop a playing video out when I leave its tab", isOn: Binding(get: { TabSettings.shared.autoPiP },
+                                                                                      set: { TabSettings.shared.autoPiP = $0 }))
+            }
             Section("Search") {
                 Picker("Search engine", selection: Binding(get: { SearchSettings.shared.engine },
                                                            set: { SearchSettings.shared.engine = $0 })) {
@@ -96,6 +110,12 @@ struct GeneralSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Appearance") {
+                Picker("Light or dark", selection: Binding(get: { TabSettings.shared.appearance },
+                                                            set: { TabSettings.shared.appearance = $0 })) {
+                    Text("Match macOS").tag("")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
                 Toggle("Tint the glass with the page's background", isOn: $model.pageTintEnabled)
                 Toggle("Darken pages in Dark Mode", isOn: $model.forceDarkPages)
                 Toggle("Light trackpad haptics", isOn: $model.hapticsEnabled)
@@ -430,6 +450,7 @@ struct ImportControls: View {
         var parts: [String] = []
         if draft.importBookmarks { parts.append(L("\(r.bookmarks) new bookmarks")) }
         if draft.importHistory { parts.append(L("\(r.history) new history items")) }
+        if r.pinned > 0 { parts.append(L("\(r.pinned) pinned tabs in \(r.spaces) spaces")) }
         draft.importStatus = parts.joined(separator: ", ") + (r.problems.isEmpty ? "" : "\n⚠️ " + r.problems.joined(separator: "\n"))
         if r.problems.contains(where: { $0.contains("Full Disk Access") }) {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles")!)

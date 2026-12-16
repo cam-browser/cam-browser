@@ -19,6 +19,15 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.5), value: model.agentActive)
+        .overlay(alignment: .top) {
+            if model.bar.open {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.12).contentShape(Rectangle()).onTapGesture { model.closeCommandBar() }
+                    CommandBarView(model: model).padding(.top, 96)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
+        }
         .ignoresSafeArea()
         .environment(\.colorScheme, model.glassIsDark ? .dark : .light)
         .background(
@@ -33,6 +42,9 @@ struct ContentView: View {
             if let md = model.magnetResult { MagnetResultView(model: model, markdown: md) }
         }
         .sheet(isPresented: $model.historyOpen) { HistoryView(model: model) }
+        .sheet(isPresented: Binding(get: { model.spaceEditor != nil }, set: { if !$0 { model.spaceEditor = nil } })) {
+            if let d = model.spaceEditor { SpaceEditorView(model: model, draft: d) }
+        }
         .sheet(isPresented: $model.onboardingOpen) { OnboardingView(model: model) }
         .frame(minWidth: 760, minHeight: 460)
         .onChange(of: model.selected?.url) { syncAddress() }
@@ -233,14 +245,30 @@ struct ContentView: View {
                 if !model.bookmarks.items.isEmpty { FavoritesBar(model: model) }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(model.tabs) { t in
+                        let pinned = model.pinnedTabs(in: model.spaceID)
+                        let folders = model.folders(in: model.spaceID)
+                        if model.spaces.count > 1, let space = model.currentSpace {
+                            SpaceMenuButton(model: model, spaces: model.spaces, space: space)
+                        }
+                        ForEach(pinned) { t in
                             HTabPill(tab: t, selected: t.id == model.selected?.id, glassNS: glassNS,
                                      onSelect: { Motion.run(Motion.snappy) { model.selectedID = t.id } },
                                      onClose: { model.close(t) })
                                 .tourAnchor(.tabs, when: t.id == model.selected?.id)
                                 .transition(.scale(scale: 0.9).combined(with: .opacity))
                         }
-                        Button { model.newTab(); model.focusAddressRequest += 1 } label: {
+                        ForEach(folders) { HFolderPill(model: model, folder: $0) }
+                        if !pinned.isEmpty || !folders.isEmpty {
+                            Capsule().fill(.primary.opacity(0.2)).frame(width: 1.5, height: 16)
+                        }
+                        ForEach(model.openTabs(in: model.spaceID)) { t in
+                            HTabPill(tab: t, selected: t.id == model.selected?.id, glassNS: glassNS,
+                                     onSelect: { Motion.run(Motion.snappy) { model.selectedID = t.id } },
+                                     onClose: { model.close(t) })
+                                .tourAnchor(.tabs, when: t.id == model.selected?.id)
+                                .transition(.scale(scale: 0.9).combined(with: .opacity))
+                        }
+                        Button { model.newTabCommand() } label: {
                             Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
                                 .frame(width: 30, height: 28).contentShape(Rectangle())
                         }
@@ -256,7 +284,7 @@ struct ContentView: View {
     /// Panels that live in the sidebar in vertical mode float over the page here.
     @ViewBuilder private var floatingPanels: some View {
         let tab = model.selected
-        let any = model.askOpen || model.usageOpen || model.magnetOpen || model.cpuHogID != nil
+        let any = model.askOpen || model.usageOpen || model.magnetOpen || model.cpuHogID != nil || model.playingElsewhere != nil
             || !model.downloads.isEmpty || (tab.map { $0.pendingSave != nil || !model.loginMatches.isEmpty } ?? false)
         if any {
             ScrollView(.vertical, showsIndicators: false) {
@@ -278,10 +306,16 @@ struct ContentView: View {
     private func navButtons(tab: Tab?, share: Bool = true) -> some View {
         HStack(spacing: 2) {
             navButton("chevron.left", enabled: tab?.canGoBack ?? false) { tab?.webView.goBack() }
+                .contextMenu { historyMenu(tab, back: true) }
             navButton("chevron.right", enabled: tab?.canGoForward ?? false) { tab?.webView.goForward() }
+                .contextMenu { historyMenu(tab, back: false) }
             navButton(tab?.isLoading == true ? "xmark" : "arrow.clockwise", enabled: tab?.url != nil) {
                 guard let w = tab?.webView else { return }
                 if w.isLoading { w.stopLoading() } else { w.reload() }
+            }
+            .contextMenu {
+                Button("Reload Without Cache") { model.hardReload() }
+                Button("Clear Cookies for This Site") { model.clearSiteData() }
             }
             // Native share menu: AirDrop, Messages, Notes, Mail…
             if share, let u = tab?.url {
@@ -296,7 +330,21 @@ struct ContentView: View {
         }
     }
 
+    /// Right-click Back or Forward: the pages this tab has been on.
+    @ViewBuilder private func historyMenu(_ tab: Tab?, back: Bool) -> some View {
+        if let w = tab?.webView, tab?.isAsleep == false {
+            let items = back ? Array(w.backForwardList.backList.reversed()) : w.backForwardList.forwardList
+            ForEach(Array(items.prefix(12).enumerated()), id: \.offset) { _, item in
+                Button(item.title?.isEmpty == false ? item.title! : item.url.absoluteString) { w.go(to: item) }
+            }
+        }
+    }
+
     @ViewBuilder private func panelsStack(tab: Tab?) -> some View {
+        if let playing = model.playingElsewhere {
+            NowPlayingCard(model: model, tab: playing)
+                .transition(.move(edge: .top).combined(with: .opacity))
+        }
         if model.askOpen {
             AskPanel(model: model)
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -461,16 +509,19 @@ struct ContentView: View {
                             FavoritesSection(model: model)
                             Divider().opacity(0.4).padding(.vertical, 2)
                         }
-                        ForEach(model.tabs) { t in
-                            TabRow(tab: t, selected: t.id == model.selected?.id, glassNS: glassNS,
-                                   onSelect: { Motion.run(Motion.snappy) { model.selectedID = t.id } },
-                                   onClose: { model.close(t) })
-                                .tourAnchor(.tabs, when: t.id == model.selected?.id)
-                                .transition(.asymmetric(
-                                    insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.92, anchor: .top)),
-                                    removal: .opacity.combined(with: .scale(scale: 0.85))))
+                        if model.spaces.count > 1, let space = model.currentSpace {
+                            SpaceHeader(model: model, space: space, canDelete: true)
                         }
-                        Button { model.newTab(); model.focusAddressRequest += 1 } label: {
+                        let pinned = model.pinnedTabs(in: model.spaceID)
+                        let folders = model.folders(in: model.spaceID)
+                        ForEach(pinned) { tabRow($0) }
+                        ForEach(folders) { f in
+                            FolderRow(model: model, folder: f, count: model.tabs.filter { $0.folderID == f.id }.count)
+                            ForEach(model.shownTabs(in: f)) { tabRow($0).padding(.leading, 14) }
+                        }
+                        if !pinned.isEmpty || !folders.isEmpty { Divider().opacity(0.4).padding(.vertical, 2) }
+                        ForEach(model.openTabs(in: model.spaceID)) { tabRow($0) }
+                        Button { model.newTabCommand() } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
                                     .frame(width: 18)
@@ -493,6 +544,7 @@ struct ContentView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
+                if model.spaces.count > 1 { SpaceDock(model: model, spaces: model.spaces, current: model.spaceID) }
                 bottomButtons(showSidebarToggle: true)
             }
             // Panels slide instead of popping.
@@ -505,7 +557,19 @@ struct ContentView: View {
             .animation(Motion.smooth, value: model.selected?.pendingSave != nil)
             .animation(Motion.snappy, value: model.suggester.rows.count)
             .animation(Motion.snappy, value: model.tabs.count)
+            .animation(Motion.smooth, value: model.playingElsewhere?.id)
+            .animation(Motion.snappy, value: model.spaces.count)
         }
+    }
+
+    private func tabRow(_ t: Tab) -> some View {
+        TabRow(tab: t, selected: t.id == model.selected?.id, glassNS: glassNS,
+               onSelect: { Motion.run(Motion.snappy) { model.selectedID = t.id } },
+               onClose: { model.close(t) })
+            .tourAnchor(.tabs, when: t.id == model.selected?.id)
+            .transition(.asymmetric(
+                insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.92, anchor: .top)),
+                removal: .opacity.combined(with: .scale(scale: 0.85))))
     }
 
     private var suggestionList: some View {
@@ -625,7 +689,10 @@ struct ContentView: View {
     private var webArea: some View {
         ZStack {
             Group {
-                if let tab = model.selected, tab.url != nil {
+                if let pair = model.activeSplit, let l = model.tabs.first(where: { $0.id == pair.left }),
+                   let r = model.tabs.first(where: { $0.id == pair.right }) {
+                    SplitArea(model: model, pair: pair, left: l, right: r, cornerRadius: model.isFullScreen ? 0 : 14)
+                } else if let tab = model.selected, tab.url != nil {
                     // Rounded by the layer itself (GPU), not a SwiftUI mask redrawn every frame.
                     WebViewHost(webView: tab.webView, cornerRadius: model.isFullScreen ? 0 : 14)
                 } else {
@@ -633,12 +700,15 @@ struct ContentView: View {
                         .clipShape(RoundedRectangle(cornerRadius: model.isFullScreen ? 0 : 14, style: .continuous))
                 }
             }
-            .id(model.selected?.id)
+            .id(model.activeSplit.map { "\($0.left)\($0.right)" } ?? model.selected?.id.uuidString)
             .transition(.opacity.combined(with: .scale(scale: 0.99)))
             .opacity(model.introPlaying ? 0 : 1)
             .tourAnchor(.page)
         }
-        .animation(Motion.fade, value: model.selected?.id)
+        .animation(Motion.fade, value: model.activeSplit == nil ? model.selected?.id : nil)
+        .overlay {
+            if let p = model.peek { PeekCard(model: model, tab: p) }
+        }
         .overlay(alignment: .topTrailing) {
             if model.findOpen { FindBar(model: model).padding(12).transition(.move(edge: .top).combined(with: .opacity)) }
         }
@@ -889,6 +959,15 @@ struct OpacityPanel: View {
         }
         .padding(14)
         .frame(width: 260)
+        // Always readable: the balloon is filled with the glass's own colour (not see-through like the
+        // window can be), and the text is light or dark to match that colour.
+        .environment(\.colorScheme, model.glassIsDark ? .dark : .light)
+        .presentationBackground {
+            ZStack {
+                Rectangle().fill(.regularMaterial)
+                Color(nsColor: model.glassColor).opacity(0.82)
+            }
+        }
     }
 }
 
@@ -913,12 +992,29 @@ struct TabRow: View {
     let onClose: () -> Void
 
     var body: some View {
+        TabRowLabel(tab: tab, selected: selected, onClose: onClose)
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .onTapGesture(perform: onSelect)
+            .onHover { tab.hovering = $0 }
+            .modifier(SelectedGlass(selected: selected, hovering: tab.hovering, ns: glassNS))
+            .modifier(TabActions(tab: tab))
+    }
+}
+
+/// What a tab's row shows: icon, title, badges, close button (no gestures or menus).
+struct TabRowLabel: View {
+    let tab: Tab
+    let selected: Bool
+    var onClose: () -> Void = {}
+
+    var body: some View {
         HStack(spacing: 8) {
             Group {
                 if tab.isLoading {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: tab.isPrivate ? "eyeglasses" : (tab.url == nil ? "sparkles" : (tab.isAsleep ? "moon.zzz" : "globe")))
+                    Image(systemName: tab.isPrivate ? "eyeglasses" : (tab.pinned ? (tab.isAsleep ? "pin" : "pin.fill")
+                        : (tab.url == nil ? "sparkles" : (tab.isAsleep ? "moon.zzz" : "globe"))))
                         .font(.system(size: 11))
                         .foregroundStyle(tab.isPrivate ? AnyShapeStyle(.purple) : AnyShapeStyle(.secondary))
                         .help(tab.isPrivate ? L("Private tab") : "")
@@ -929,6 +1025,10 @@ struct TabRow: View {
                 .font(.system(size: 13, weight: selected ? .semibold : .regular))
                 .lineLimit(1)
             Spacer(minLength: 4)
+            if BrowserModel.current?.split(containing: tab) != nil {
+                Image(systemName: "rectangle.split.2x1").font(.system(size: 9)).foregroundStyle(.secondary)
+                    .help("In Split View")
+            }
             SpeakerButton(tab: tab)
             if let n = tab.unreadCount {
                 Text(n > 99 ? "99+" : "\(n)")
@@ -949,11 +1049,6 @@ struct TabRow: View {
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .frame(height: 34)
-        .contentShape(RoundedRectangle(cornerRadius: 10))
-        .onTapGesture(perform: onSelect)
-        .onHover { tab.hovering = $0 }
-        .modifier(SelectedGlass(selected: selected, hovering: tab.hovering, ns: glassNS))
-        .modifier(TabActions(tab: tab))
     }
 }
 

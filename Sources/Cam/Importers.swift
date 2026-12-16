@@ -98,7 +98,20 @@ enum SourceBrowser: String, CaseIterable, Identifiable {
 struct ImportResult {
     var bookmarks = 0
     var history = 0
+    /// Arc only: spaces made (or added to) and pinned tabs brought into them.
+    var spaces = 0
+    var pinned = 0
     var problems: [String] = []
+}
+
+/// Arc's sidebar as Cam understands it: spaces with their pinned tabs and folders, and the favorites on top.
+struct ArcLayout: Sendable {
+    struct Folder: Sendable { var name: String; var tabs: [Link] }
+    struct Link: Sendable { var title: String; var url: String }
+    enum Item: Sendable { case tab(Link), folder(Folder) }
+    struct Space: Sendable { var name: String; var emoji: String?; var items: [Item] }
+    var spaces: [Space] = []
+    var favorites: [Link] = []
 }
 
 enum Importer {
@@ -108,14 +121,20 @@ enum Importer {
 
     @MainActor static func run(_ browser: SourceBrowser, bookmarks: Bool, history: Bool, into model: BrowserModel) async -> ImportResult {
         var r = ImportResult()
-        let (bms, hist, problems) = await Task.detached(priority: .userInitiated) { () -> ([BM], [HistoryEntry], [String]) in
+        let (bms, hist, problems, arc) = await Task.detached(priority: .userInitiated) { () -> ([BM], [HistoryEntry], [String], ArcLayout?) in
             var problems: [String] = []
             var b: [BM] = [], h: [HistoryEntry] = []
-            do { if bookmarks { b = try readBookmarks(browser) } } catch { problems.append(error.localizedDescription) }
+            var arc: ArcLayout?
+            if bookmarks, browser == .arc,
+               let data = try? Data(contentsOf: SourceBrowser.appSupport.appendingPathComponent("Arc/StorableSidebar.json")) {
+                arc = parseArcLayout(data)
+            }
+            do { if bookmarks { b = try readBookmarks(browser, arc: arc) } } catch { problems.append(error.localizedDescription) }
             do { if history { h = try readHistory(browser) } } catch { problems.append(error.localizedDescription) }
-            return (b, h, problems)
+            return (b, h, problems, arc)
         }.value
         r.problems = problems
+        if let arc { (r.spaces, r.pinned) = model.importArc(arc) }
         r.bookmarks = model.bookmarks.importItems(bms)
         r.history = model.history.importEntries(hist)
         return r
@@ -141,12 +160,13 @@ enum Importer {
             }
             return
         }
-        if r.bookmarks == 0 && r.history == 0 {
+        if r.bookmarks == 0 && r.history == 0 && r.pinned == 0 {
             a.messageText = L("Nothing new to import from \(browser.name)")
             a.informativeText = r.problems.isEmpty ? L("Everything there is already in Cam.") : r.problems.joined(separator: "\n")
         } else {
             a.messageText = L("Imported from \(browser.name)")
             a.informativeText = L("\(r.bookmarks) bookmarks and \(r.history) history items.")
+                + (r.pinned > 0 ? "\n" + L("\(r.pinned) pinned tabs in \(r.spaces) spaces, as they were in Arc.") : "")
         }
         a.runModal()
     }
@@ -175,7 +195,7 @@ enum Importer {
 
     // MARK: bookmarks
 
-    nonisolated static func readBookmarks(_ b: SourceBrowser) throws -> [BM] {
+    nonisolated static func readBookmarks(_ b: SourceBrowser, arc: ArcLayout? = nil) throws -> [BM] {
         switch b {
         case .safari: return try safariBookmarks()
         case .firefox, .zen: return try firefoxBookmarks(b.firefoxProfile?.appendingPathComponent("places.sqlite"))
@@ -184,7 +204,11 @@ enum Importer {
             var out: [BM] = []
             if let data = try? Data(contentsOf: profile.appendingPathComponent("Bookmarks")) { out = parseChromiumBookmarks(data) }
             // Arc keeps its pinned and favourite sites in the sidebar file, not in Bookmarks.
-            if b == .arc, let data = try? Data(contentsOf: SourceBrowser.appSupport.appendingPathComponent("Arc/StorableSidebar.json")) {
+            // When its spaces can be read, they come over as spaces and only Arc's favorites become Cam's;
+            // otherwise every saved tab becomes a favorite, as before.
+            if b == .arc, let arc, !arc.spaces.isEmpty {
+                out += arc.favorites.map { ($0.title, $0.url) }
+            } else if b == .arc, let data = try? Data(contentsOf: SourceBrowser.appSupport.appendingPathComponent("Arc/StorableSidebar.json")) {
                 out += parseArcSidebar(data)
             }
             return out   // a profile with history but no bookmarks is fine
@@ -221,6 +245,67 @@ enum Importer {
         }
         walk(root)
         return out
+    }
+
+    /// Arc's StorableSidebar.json as spaces: each space's pinned tabs and folders (nested folders are
+    /// flattened into their top folder), plus the favorites above them. nil when the file isn't laid
+    /// out the way Arc is known to write it.
+    nonisolated static func parseArcLayout(_ data: Data) -> ArcLayout? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let sidebar = root["sidebar"] as? [String: Any], let containers = sidebar["containers"] as? [Any],
+              let c = containers.compactMap({ $0 as? [String: Any] }).first(where: { $0["spaces"] != nil && $0["items"] != nil })
+        else { return nil }
+        let items = (c["items"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+        var byID: [String: [String: Any]] = [:]
+        for i in items { if let id = i["id"] as? String { byID[id] = i } }
+        func children(of id: String) -> [[String: Any]] {
+            if let ids = byID[id]?["childrenIds"] as? [String], !ids.isEmpty { return ids.compactMap { byID[$0] } }
+            return items.filter { $0["parentID"] as? String == id }
+        }
+        func link(_ item: [String: Any]) -> ArcLayout.Link? {
+            guard let tab = (item["data"] as? [String: Any])?["tab"] as? [String: Any],
+                  let u = tab["savedURL"] as? String, u.hasPrefix("http") else { return nil }
+            let title = (item["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (tab["savedTitle"] as? String) ?? ""
+            return .init(title: title, url: u)
+        }
+        func deep(_ id: String, depth: Int = 0) -> [ArcLayout.Link] {
+            guard depth < 8 else { return [] }
+            return children(of: id).flatMap { ch -> [ArcLayout.Link] in
+                if let l = link(ch) { return [l] }
+                return (ch["id"] as? String).map { deep($0, depth: depth + 1) } ?? []
+            }
+        }
+        /// ["pinned", id] or [{"pinned": {}}, id]: the id that follows the marker.
+        func container(_ list: Any?, _ key: String) -> String? {
+            guard let a = list as? [Any] else { return nil }
+            for (i, v) in a.enumerated() where i + 1 < a.count {
+                if (v as? String) == key || (v as? [String: Any])?[key] != nil { return a[i + 1] as? String }
+            }
+            return nil
+        }
+        var out = ArcLayout()
+        for (n, s) in (c["spaces"] as? [Any] ?? []).compactMap({ $0 as? [String: Any] }).enumerated() {
+            guard let pinned = container(s["newContainerIDs"], "pinned") ?? container(s["containerIDs"], "pinned") else { continue }
+            var space = ArcLayout.Space(name: (s["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Space \(n + 1)", emoji: nil, items: [])
+            space.emoji = ((s["customInfo"] as? [String: Any])?["iconType"] as? [String: Any])?["emoji_v2"] as? String
+            for ch in children(of: pinned) {
+                if let l = link(ch) { space.items.append(.tab(l)) }
+                else if let id = ch["id"] as? String {
+                    let tabs = deep(id)
+                    if !tabs.isEmpty {
+                        space.items.append(.folder(.init(name: (ch["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Folder", tabs: tabs)))
+                    }
+                }
+            }
+            out.spaces.append(space)
+        }
+        if let top = c["topAppsContainerIDs"] as? [Any] {
+            var seen = Set<String>()
+            for id in top.compactMap({ $0 as? String }) where byID[id] != nil {
+                for l in deep(id) where !seen.contains(l.url) { seen.insert(l.url); out.favorites.append(l) }
+            }
+        }
+        return out.spaces.contains { !$0.items.isEmpty } ? out : nil
     }
 
     /// Netscape bookmark file: every <A HREF="…">title</A>.

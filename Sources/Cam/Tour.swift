@@ -81,6 +81,12 @@ private struct TourCard {
                  hint: "the slider button", anchor: .glass, art: { $0.glass() }),
         TourCard(title: "tabs, *your* way.", body: "Down the side or across the top. Drag them into any order.",
                  keys: ["⌥", "⌘", "T"], chord: ("t", [.command, .option]), anchor: .tabs, art: { $0.tabs() }),
+        TourCard(title: "a *space* for each.", body: "Work, home, a project: each space keeps its own tabs and pinned sites, its own glass colour and, if you like, its own logins.",
+                 hint: "Spaces → New Space…", seconds: 10, art: { $0.spaces() }),
+        TourCard(title: "one bar for *everything*.", body: "Type an address, a search, the name of an open tab, or a command like pin, split or dark. A site's name and Tab searches that site.",
+                 keys: ["⌘", "T"], chord: ("t", .command), seconds: 10, art: { $0.command() }),
+        TourCard(title: "two pages, *side by side*.", body: "Hold Option and click a link to open it beside the page. Hold Shift to peek at it, and let it go with Esc.",
+                 keys: ["⌥", "click"], seconds: 9, art: { $0.split() }),
         TourCard(title: "leave no *trace*.", body: "A private tab keeps no history, and its cookies are gone when you quit.",
                  keys: ["⇧", "⌘", "N"], chord: ("n", [.command, .shift]), art: { $0.trace() }),
         TourCard(title: "trackers, *blocked*.", body: "Common ads and trackers don't load. Cookie banners get a no.",
@@ -847,6 +853,89 @@ private struct TourArt {
             let a = r(14, 14 + CGFloat(i) * 30, 82, 22), b = r(14 + CGFloat(i) * 86, 16, 80, 22)
             let t = box(a, i == 1 ? orange : white(0.3), radius: 8, in: w)
             move(t, a, b, Double(i) * 0.06)
+        }
+    }
+
+    /// Moves and resizes a layer from `a` to `b` and back, once per loop.
+    private func slide(_ l: CALayer, _ a: CGRect, _ b: CGRect, out: Double = 1.0, back: Double = 3.6) {
+        func p(_ x: CGRect) -> NSValue { NSValue(point: NSPoint(x: x.midX, y: x.midY)) }
+        func s(_ x: CGRect) -> NSValue { NSValue(rect: NSRect(origin: .zero, size: x.size)) }
+        loop(l, "position", [p(a), p(a), p(b), p(b), p(a)], [0, out, out + 0.7, back, back + 0.7])
+        loop(l, "bounds", [s(a), s(a), s(b), s(b), s(a)], [0, out, out + 0.7, back, back + 0.7])
+    }
+
+    /// A window whose glass changes colour as the space changes.
+    func spaces() {
+        let w = box(r(0, 0, 370, 224), white(0.08), radius: 16, border: white(0.3))
+        w.masksToBounds = true
+        let colors: [NSColor] = [orange, NSColor(srgbRed: 0.35, green: 0.66, blue: 0.90, alpha: 1),
+                                 NSColor(srgbRed: 0.48, green: 0.78, blue: 0.64, alpha: 1)]
+        let wash = box(r(0, 0, 370, 224), colors[0].withAlphaComponent(0.3), radius: 16, in: w)
+        func c(_ i: Int) -> CGColor { colors[i].withAlphaComponent(0.3).cgColor }
+        loop(wash, "backgroundColor", [c(0), c(0), c(1), c(1), c(2), c(2), c(0)], [0, 1.1, 1.6, 2.7, 3.2, 4.3, 4.8])
+        box(r(108, 14, 248, 196), white(0.16), radius: 10, in: w)
+        // Each space has its own rows: they swap as the space does.
+        for space in 0..<3 {
+            let rows = CALayer()
+            rows.frame = r(14, 14, 82, 150)
+            w.addSublayer(rows)
+            for i in 0..<(4 - space) {
+                box(r(0, CGFloat(i) * 30, 82 - CGFloat((i + space) % 2) * 18, 22), white(i == 0 ? 0.5 : 0.28), radius: 8, in: rows)
+            }
+            let on = 1.6 * Double(space)
+            rows.opacity = space == 0 ? 1 : 0
+            loop(rows, "opacity", space == 0 ? [1, 1, 0, 0, 1] : [0, 0, 1, 1, 0, 0],
+                 space == 0 ? [0, 1.1, 1.6, 4.3, 4.8] : [0, on - 0.5, on, on + 1.1, on + 1.6, 5])
+            let dot = box(r(16 + CGFloat(space) * 24, 190, 16, 16), colors[space], radius: 8, in: w)
+            dot.opacity = space == 0 ? 1 : 0.35
+            loop(dot, "opacity", space == 0 ? [1, 1, 0.35, 0.35, 1] : [0.35, 0.35, 1, 1, 0.35, 0.35],
+                 space == 0 ? [0, 1.1, 1.6, 4.3, 4.8] : [0, on - 0.5, on, on + 1.1, on + 1.6, 5])
+        }
+    }
+
+    /// The command bar: a few letters, and tabs, commands and searches answer.
+    func command() {
+        box(r(0, 14, 460, 48), white(0.13), radius: 16, border: white(0.22))
+        symbol("magnifyingglass", 16, white(0.7), center: CGPoint(x: 26, y: 38))
+        let typed = "spl", size: CGFloat = 17
+        let step = (typed as NSString).size(withAttributes: [.font: IntroFont.mono(size * u)]).width / CGFloat(typed.count)
+        let t = word(typed, size, white(1), at: CGRect(x: 48 * u, y: 27 * u, width: step * CGFloat(typed.count) + 2, height: 24 * u))
+        let mask = CALayer()
+        mask.backgroundColor = .white
+        mask.anchorPoint = CGPoint(x: 0, y: 0)
+        mask.frame = t.bounds
+        t.mask = mask
+        let caret = box(CGRect(x: 48 * u + step * CGFloat(typed.count) + 1, y: 28 * u, width: 2 * u, height: 20 * u), orange, radius: 1)
+        let n = typed.count
+        let times = (0...n).map { 0.3 + Double($0) * 0.18 }
+        loop(mask, "bounds.size.width", [0] + (0...n).map { CGFloat($0) * step + 0.5 }, [0] + times + [5], discrete: true)
+        loop(caret, "transform.translation.x", [-CGFloat(n) * step] + (0...n).map { CGFloat($0 - n) * step }, [0] + times + [5], discrete: true)
+        let rows: [(String, String, String)] = [("rectangle.split.2x1", "Split View…", "⌃⇧="),
+                                                ("square.on.square", "Splitting the bill", "Switch to Tab"),
+                                                ("magnifyingglass", "spl", "Search")]
+        for (i, row) in rows.enumerated() {
+            let b = box(r(0, 78 + CGFloat(i) * 44, 460, 38), white(i == 0 ? 0.16 : 0.06), radius: 12)
+            symbol(row.0, 13, i == 0 ? orange : white(0.5), center: CGPoint(x: 26, y: 19), in: b)
+            word(row.1, 15, white(0.92), at: r(48, 9, 260, 24), in: b)
+            let hint = word(row.2, 12, white(0.5), at: r(320, 11, 128, 20), in: b)
+            hint.alignmentMode = .right
+            appear(b, at: 1.2 + Double(i) * 0.13)
+        }
+    }
+
+    /// One page makes room for a second.
+    func split() {
+        let w = box(r(0, 0, 370, 224), white(0.08), radius: 16, border: white(0.3))
+        w.masksToBounds = true
+        let full = r(14, 14, 342, 196), left = r(14, 14, 167, 196), right = r(189, 14, 167, 196), away = r(384, 14, 167, 196)
+        let a = box(full, white(0.16), radius: 10, in: w)
+        slide(a, full, left)
+        let b = box(away, orange.withAlphaComponent(0.5), radius: 10, in: w)
+        slide(b, away, right)
+        for (page, tone) in [(a, white(0.3)), (b, white(0.45))] {
+            for i in 0..<4 {
+                box(r(14, 18 + CGFloat(i) * 22, 110 - CGFloat(i % 2) * 30, 9), tone, radius: 4, in: page)
+            }
         }
     }
 

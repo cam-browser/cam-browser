@@ -69,7 +69,7 @@ enum Automation {
     // MARK: mouse
 
     /// Real click at a viewport CSS-pixel point.
-    static func click(_ webView: WKWebView, css: CGPoint, count: Int = 1) async -> Bool {
+    static func click(_ webView: WKWebView, css: CGPoint, count: Int = 1, flags: NSEvent.ModifierFlags = []) async -> Bool {
         guard let window = webView.window else { return false }
         let scale = webView.pageZoom * webView.magnification
         var p = CGPoint(x: css.x * scale, y: css.y * scale)
@@ -78,7 +78,7 @@ enum Automation {
         window.makeFirstResponder(webView)
 
         func event(_ type: NSEvent.EventType, clicks: Int) -> NSEvent? {
-            NSEvent.mouseEvent(with: type, location: loc, modifierFlags: [],
+            NSEvent.mouseEvent(with: type, location: loc, modifierFlags: flags,
                                timestamp: ProcessInfo.processInfo.systemUptime,
                                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                                clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1)

@@ -8,6 +8,7 @@ import WebKit
 struct ClosedTab {
     let url: URL
     let index: Int
+    let space: UUID
 }
 
 extension BrowserModel {
@@ -15,14 +16,15 @@ extension BrowserModel {
 
     func rememberClosed(_ tab: Tab, at index: Int) {
         guard !tab.isPrivate, let url = tab.url else { return }
-        closedTabs.append(ClosedTab(url: url, index: index))
+        closedTabs.append(ClosedTab(url: url, index: index, space: tab.spaceID))
         if closedTabs.count > 25 { closedTabs.removeFirst() }
     }
 
     func reopenClosedTab() {
         guard let last = closedTabs.popLast() else { return }
-        let tab = newTab(url: last.url)
-        // Back where it was.
+        // In the space it was closed in (if that space still exists), back where it was.
+        let space = spaces.contains { $0.id == last.space } ? last.space : spaceID
+        let tab = newTab(url: last.url, space: space)
         if let i = tabs.firstIndex(where: { $0.id == tab.id }), last.index < tabs.count, i != last.index {
             tabs.insert(tabs.remove(at: i), at: last.index)
         }
@@ -34,14 +36,26 @@ extension BrowserModel {
     }
 
     func closeOthers(than tab: Tab) {
-        for t in tabs where t.id != tab.id { close(t) }
+        for t in openTabs(in: tab.spaceID) where t.id != tab.id { close(t) }
     }
 
     /// Drag and drop in the tab list: puts the dragged tab where the target tab is.
     func moveTab(_ id: String, to target: Tab) -> Bool {
         guard let from = tabs.firstIndex(where: { $0.id.uuidString == id }),
               let to = tabs.firstIndex(where: { $0.id == target.id }), from != to else { return false }
-        Motion.run(Motion.snappy) { tabs.insert(tabs.remove(at: from), at: to) }
+        let moved = tabs[from]
+        guard moved.spaceID == target.spaceID else { return false }
+        // Dropped among pinned tabs (or into a folder) it becomes one of them; among ordinary tabs, ordinary.
+        if target.pinned && (moved.isPrivate || (moved.url == nil && moved.pinnedURL == nil)) { return false }
+        Motion.run(Motion.snappy) {
+            if target.pinned != moved.pinned || target.folderID != moved.folderID {
+                moved.pinned = target.pinned
+                moved.pinnedURL = target.pinned ? (moved.pinnedURL ?? moved.url) : nil
+                moved.pinnedTitle = target.pinned ? (moved.pinnedTitle ?? moved.title) : nil
+                moved.folderID = target.folderID
+            }
+            tabs.insert(tabs.remove(at: from), at: to)
+        }
         return true
     }
 
@@ -61,10 +75,10 @@ extension BrowserModel {
     /// WebKit's page process died (out of memory, a WebKit bug). Background tabs go to sleep and
     /// reload when selected; the visible one reloads once, then says so instead of looping.
     func pageCrashed(_ webView: WKWebView) {
-        guard let tab = tabs.first(where: { $0.webView === webView }) else { return }
+        guard let tab = tab(for: webView) else { return }
         let again = Date().timeIntervalSince(tab.lastCrash) < 60
         tab.lastCrash = Date()
-        guard tab.id == selectedID else { tab.sleep(); return }
+        guard shownIDs.contains(tab.id) else { tab.sleep(); return }
         if again, let url = tab.url {
             webView.loadSimulatedRequest(URLRequest(url: url), responseHTML: ErrorPage.html(
                 title: L("This page keeps crashing"),
@@ -102,6 +116,7 @@ extension BrowserModel {
         let since = hours[range.indexOfSelectedItem].map { Date().addingTimeInterval(-$0 * 3600) } ?? .distantPast
         if historyBox.state == .on {
             history.clear(since: since)
+            archive.clear(since: since)
             closedTabs = []
         }
         let caches: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache]
@@ -109,8 +124,12 @@ extension BrowserModel {
         if cache.state == .on { types.formUnion(caches) }
         if cookies.state == .on { types.formUnion(WKWebsiteDataStore.allWebsiteDataTypes().subtracting(caches)) }
         guard !types.isEmpty else { showToast(L("Cleared")); return }
-        WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: since) { [weak self] in
-            MainActor.assumeIsolated { self?.showToast(L("Cleared")) }
+        // Every space's data: the shared store and the stores of spaces with their own logins.
+        let stores = dataStores
+        for (i, store) in stores.enumerated() {
+            store.removeData(ofTypes: types, modifiedSince: since) { [weak self] in
+                MainActor.assumeIsolated { if i == stores.count - 1 { self?.showToast(L("Cleared")) } }
+            }
         }
     }
 }
@@ -185,6 +204,8 @@ enum Inspector {
 final class HistorySearch {
     static let shared = HistorySearch()
     var text = ""
+    /// The window shows archived tabs instead of history.
+    var showArchive = false
 }
 
 struct HistoryView: View {
@@ -210,12 +231,23 @@ struct HistoryView: View {
         let days = days
         VStack(spacing: 0) {
             HStack {
-                TextField("Search history", text: $search.text).textFieldStyle(.roundedBorder)
-                Button("Clear Browsing Data…") { model.askToClearData() }
+                Picker("", selection: $search.showArchive) {
+                    Text("History").tag(false)
+                    Text("Archived Tabs").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                TextField(search.showArchive ? L("Search archived tabs") : L("Search history"), text: $search.text).textFieldStyle(.roundedBorder)
+                if search.showArchive {
+                    Button("Empty Archive") { model.archive.clear() }.disabled(model.archive.items.isEmpty)
+                } else {
+                    Button("Clear Browsing Data…") { model.askToClearData() }
+                }
                 Button("Done") { model.historyOpen = false }.keyboardShortcut(.cancelAction)
             }
             .padding(14)
-            if days.isEmpty {
+            if search.showArchive {
+                archiveList
+            } else if days.isEmpty {
                 ContentUnavailableView(search.text.isEmpty ? L("No history yet") : L("Nothing found"), systemImage: "clock")
                     .frame(maxHeight: .infinity)
             } else {
@@ -229,8 +261,49 @@ struct HistoryView: View {
             }
         }
         .frame(width: 640, height: 520)
-        .onDisappear { search.text = "" }
+        .onDisappear { search.text = ""; search.showArchive = false }
     }
+
+    @ViewBuilder private var archiveList: some View {
+        let q = search.text.trimmingCharacters(in: .whitespaces)
+        let hits = model.archive.items.filter {
+            q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) || $0.url.localizedCaseInsensitiveContains(q)
+        }
+        if hits.isEmpty {
+            ContentUnavailableView(q.isEmpty ? L("No archived tabs") : L("Nothing found"), systemImage: "archivebox",
+                                   description: Text(q.isEmpty ? L("Tabs you haven't looked at for a while can go here by themselves. Choose when in Settings → General.") : ""))
+                .frame(maxHeight: .infinity)
+        } else {
+            List(hits) { item in
+                HStack(spacing: 10) {
+                    Text(Self.archiveFormat.string(from: item.archived)).font(.caption).monospacedDigit()
+                        .foregroundStyle(.secondary).frame(width: 78, alignment: .leading)
+                    Button { model.historyOpen = false; model.restore(item) } label: {
+                        HStack(spacing: 8) {
+                            Text(item.title.isEmpty ? item.url : item.title).lineLimit(1)
+                            Text(StartPageSettings.host(item.url)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            if !item.space.isEmpty && model.spaces.count > 1 {
+                                Text(item.space).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(item.url)
+                    Button { model.archive.remove(item) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Remove from the archive")
+                }
+            }
+        }
+    }
+
+    private static let archiveFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "d MMM HH:mm"
+        return f
+    }()
 
     private func row(_ e: HistoryEntry) -> some View {
         HStack(spacing: 10) {
@@ -285,11 +358,38 @@ struct TabActions: ViewModifier {
                     }
                     .disabled(tab.url == nil)
                     Divider()
+                    Button(tab.pinned ? L("Unpin Tab") : L("Pin Tab")) { model.togglePin(tab) }
+                        .disabled(tab.isPrivate || (tab.url == nil && !tab.pinned))
+                    if tab.pinned, tab.url != nil, tab.url != tab.pinnedURL {
+                        Button("Pin This Page Instead") { model.repin(tab) }
+                    }
+                    Menu("Move to Folder") {
+                        ForEach(model.folders(in: tab.spaceID)) { f in
+                            Button(f.name) { model.move(tab, toFolder: f) }.disabled(tab.folderID == f.id)
+                        }
+                        if tab.folderID != nil { Button("Out of the Folder") { model.move(tab, toFolder: nil) } }
+                        Divider()
+                        Button("New Folder…") { model.askForFolder(with: tab) }
+                    }
+                    .disabled(tab.isPrivate || (tab.url == nil && !tab.pinned))
+                    Menu("Move to Space") {
+                        ForEach(model.spaces) { s in
+                            Button(s.name) { model.move(tab, toSpace: s.id) }.disabled(s.id == tab.spaceID)
+                        }
+                        Divider()
+                        Button("New Space…") { model.newSpace(moving: tab) }
+                    }
+                    if model.split(containing: tab) != nil {
+                        Button("Separate Split View") { model.endSplit(containing: tab) }
+                    } else if let here = model.selected, here.id != tab.id {
+                        Button("Open in Split View") { model.openSplit(here, with: tab) }
+                            .disabled(here.url == nil || tab.url == nil || here.spaceID != tab.spaceID)
+                    }
                     Button(model.bookmarks.contains(tab.url) ? L("Remove from Favorites") : L("Add to Favorites")) { model.toggleBookmark(tab) }
                         .disabled(!["http", "https"].contains(tab.url?.scheme ?? ""))
                     Divider()
-                    Button("Close Tab") { model.close(tab) }
-                    Button("Close Other Tabs") { model.closeOthers(than: tab) }.disabled(model.tabs.count < 2)
+                    Button(tab.pinned ? L("Close (It Stays Pinned)") : L("Close Tab")) { model.close(tab) }
+                    Button("Close Other Tabs") { model.closeOthers(than: tab) }.disabled(model.openTabs(in: tab.spaceID).count < 2)
                     Button("Reopen Closed Tab") { model.reopenClosedTab() }.disabled(model.closedTabs.isEmpty)
                 }
             }

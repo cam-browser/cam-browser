@@ -6,10 +6,10 @@
 
 ### [⬇ Download Cam.dmg](https://github.com/cam-browser/cam-browser/releases/latest/download/Cam.dmg)
 
-3.4 MB · free and open source · macOS 26 or later on Apple silicon · [all releases](https://github.com/cam-browser/cam-browser/releases)
+3.8 MB · free and open source · macOS 26 or later on Apple silicon · [all releases](https://github.com/cam-browser/cam-browser/releases)
 · [first launch from the DMG needs one extra step](#install)
 
-**Coming from Arc?** You'll feel at home. Tabs live in a sidebar, ⌘S hides it, and Cam can bring over your Arc sidebar, bookmarks, history and extensions. [How to move over](#coming-from-arc)
+**Coming from Arc?** You'll feel at home: spaces, pinned tabs and folders, a command bar on ⌘T, split view and Peek. Cam brings over your Arc spaces, pinned tabs, folders, bookmarks, history and extensions. [How to move over](#coming-from-arc)
 
 Same 10 tabs on a MacBook Air M2: **25% less memory than Chrome, 35% less than Arc**, 4% CPU once loaded. [Method and caveats](benchmarks/RESULTS.md) (one run).
 
@@ -24,6 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/instal
 ```
 
 - **Real Liquid Glass.** The window takes the colour of the page. One slider goes from frosted to fully clear.
+- **Spaces, the Arc way.** A space for work, one for home: each with its own tabs, pinned sites, glass colour and, if you like, its own logins. ⌘T opens one bar for addresses, tabs and commands.
 - **AI on your Mac.** Spark answers questions about the page with Apple Intelligence: free, and nothing leaves your Mac. Claude, OpenAI or a local model work too.
 - **Private by default.** Common ads and trackers blocked, cookie banners rejected, links cleaned, no telemetry. Passwords open with Touch ID.
 - **Native and small.** Swift and WebKit, no Electron, no Chromium. Opens in under half a second and runs many of your Chrome extensions.
@@ -46,16 +47,32 @@ Cam is built for people who like how Arc feels: tabs down the side, a calm windo
 
 1. Install Cam and open it. The short setup has an **Import** step; if Arc is on your Mac, it is in the list.
 2. Choose **Arc**. Cam reads Arc's files on your Mac (nothing is uploaded) and brings over:
-   - your **sidebar**: pinned and favourite sites become Favorites in Cam,
+   - your **spaces**, with the same names, and in each one its **pinned tabs** and **folders** (a folder inside a
+     folder is flattened into the outer one),
+   - the **favorites** above your spaces: they become Favorites in Cam,
    - your **bookmarks** and **history**.
+
+   Tabs that weren't pinned ("Today") are not brought over. Importing again adds only what isn't in Cam yet.
 3. Open **Settings → Extensions → Import from Chrome, Helium, Arc, Brave or Edge…** to bring the extensions you use.
    Cam shows what each one can access before adding it. Most work; ones that need Chrome-only features may not.
 4. Passwords: if you have them as a CSV file (for example from Chrome, Firefox or Apple Passwords), use **Settings → Import** in Cam.
 
-What will feel the same: tabs in a resizable sidebar, ⌘T, ⌘L, ⌘S to hide the sidebar (move the pointer to the
-left edge to peek at it), full screen that keeps the page in front, and tabs across the top if you prefer (⌥⌘T).
+What will feel the same:
 
-What isn't here yet: Spaces, split view and more than one window. Cam uses Apple's WebKit, not Chromium.
+| In Arc | In Cam |
+|---|---|
+| Spaces, ⌃1 … ⌃9 | Spaces, ⌃1 … ⌃9, or the icons at the bottom of the sidebar. Each can have its own glass colour and its own logins. |
+| Pinned tabs and folders | The same. ⌘W on a pinned tab sends it back to its page instead of closing it. |
+| ⌘T command bar | ⌘T: addresses, searches, open tabs, commands ("pin", "split", "dark"), and a site's name then Tab to search that site. |
+| Split View | ⌥-click a link, or ⌃⇧= and choose the page. Drag the handle to resize. |
+| Peek | ⇧-click a link. Esc lets it go, ⌘O keeps it as a tab. The ✨ button asks Spark what the page is. |
+| Tabs that archive themselves | Settings → General: after 12 hours, a day, 7 or 30 days. Off until you choose. |
+| Tidy Tabs | Spaces → Tidy Tabs sorts open tabs into folders, with Apple Intelligence on your Mac. |
+| A video pops out when you leave its tab | The same (Settings → General to turn it off). |
+| ⌘S hides the sidebar | The same; move the pointer to the left edge to peek at it. |
+
+What isn't here yet: more than one window, Little Arc–style small windows, Easels, live folders and sync between
+Macs. Cam uses Apple's WebKit, not Chromium.
 
 You can import again at any time from **Settings → Import**.
 
@@ -68,8 +85,9 @@ Same 10 websites in Cam, Chrome and Arc on a MacBook Air M2 (8 GB). Shorter bars
 ![Cam vs Chrome vs Arc](benchmarks/summary.png)
 
 Cam used **25% less memory than Chrome and 35% less than Arc**, sat at **4% CPU** after the pages
-loaded (Chrome 62%, Arc 30%), starts in **under half a second**, and the app is **3.4 MB**
-(Chrome 769 MB, Arc 893 MB). Method, caveats and the raw numbers: [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
+loaded (Chrome 62%, Arc 30%), starts in **under half a second**, and the app is **3.8 MB**
+(Chrome 769 MB, Arc 893 MB). Memory, CPU and launch time were measured with Cam 0.1.0 and haven't been measured
+again for 0.2.0. Method, caveats and the raw numbers: [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
 ## Install
 
@@ -119,8 +137,22 @@ settings stay as they are.
 
 - **Liquid Glass window** that takes the page's colour; opacity slider, night glass, darkens light
   pages in Dark Mode.
+- **Spaces**: a set of tabs for each part of your day (⌃1 … ⌃9). Each space has a name, an icon, optionally its
+  own glass colour and clarity, and optionally **its own logins** (a separate cookie store, so you can stay signed
+  in to a second account). Drag a tab onto a space's icon to move it there.
+- **Pinned tabs and folders**: pinned tabs stay in the sidebar and go back to their page when you close them;
+  folders hold pinned tabs. **Tidy Tabs** sorts your open tabs into named folders (Spark names the groups from
+  the tabs' titles; without an AI provider, tabs are grouped by site).
+- **Command bar** (⌘T): one field for addresses, searches, open tabs in any space ("Switch to Tab"), and
+  commands. Type a site's name and press Tab to search that site (YouTube, Wikipedia, GitHub, Reddit, Maps…).
+  A longer question offers "Ask Spark". Settings → General brings back the plain new tab page on ⌘T.
+- **Split View and Peek**: two tabs side by side (⌥-click a link, ⌃⇧=, or right-click a tab or link), and a link
+  opened over the page to glance at (⇧-click), with Spark's two-line summary if you ask for it.
+- **Tabs that tidy themselves** (off until you choose a time): tabs you haven't looked at go to the archive,
+  where you can search them and bring them back. Never pinned tabs, private tabs or a tab that's playing.
 - **Tabs your way**: vertical sidebar (resizable) or horizontal top bar (⌥⌘T); session restore; idle
-  tabs go to sleep; a tab memory panel shows which tab uses how much memory and CPU; unread badges.
+  tabs go to sleep; a tab memory panel shows which tab uses how much memory and CPU; unread badges;
+  ⌃Tab goes back to the tab you were on before.
 - **Search suggestions** from your search engine as you type (Google, DuckDuckGo, Brave Search or Ecosia),
   together with your favorites and history; off in private tabs, and you can turn them off everywhere.
 - **A first launch worth watching**: a sunrise that turns into glass, then a short animated tour that points at
@@ -148,12 +180,18 @@ settings stay as they are.
     the web for you (needs Claude, OpenAI or OpenRouter).
   - **Watch Buddy** (⌘⇧B): a short comment about the video you're watching, about once a minute.
   - **Wikipedia race** (⌘⇧R): race Spark from a random article to a famous one.
-- **Media**: per-tab mute, playback speed keys, Picture in Picture (⌘⇧P).
+- **Media**: per-tab mute, playback speed keys, Picture in Picture (⌘⇧P). A playing video pops out by itself when
+  you leave its tab and returns when you come back; a tab playing elsewhere shows a small card with play/pause and mute.
+- **Page tools**: Reader (⌥⌘R) shows the article alone; **Hide an Element** (⌥⇧⌘H) removes a banner or box you
+  click and keeps it hidden on that site; Copy Link (⇧⌘C) or as Markdown (⌥⇧⌘C); Capture Page (⇧⌘2) puts a picture
+  of the page on the clipboard; right-click Back or Forward for the tab's history, right-click Reload to reload
+  without cache or clear that site's cookies.
 - **Favorites** above the tabs (icons in the sidebar, named chips in the top bar): right-click a tab, drag it there or press ⌘D; history suggestions, most-visited tiles, downloads list, find in page, zoom.
-- **Import** bookmarks and history from Safari, Chrome, Arc, Dia, Helium, Brave, Edge, Opera, Vivaldi, Firefox and Zen.
+- **Import** bookmarks and history from Safari, Chrome, Arc, Dia, Helium, Brave, Edge, Opera, Vivaldi, Firefox and Zen;
+  from Arc also spaces, pinned tabs and folders.
 - **Agent control** (off by default): AI agents such as Claude Desktop, Claude Code
   or Cursor can open pages, read, click and type in Cam through a local MCP server.
-- Small: the app is about 3.4 MB.
+- Small: the app is about 3.8 MB.
 
 ## AI providers
 
@@ -179,6 +217,8 @@ restart that app, and ask it to open a page with `cam-browser`. The same screen 
   `~/Library/Application Support/Cam Browser/control.json` (readable only by you). Requests need
   `Authorization: Bearer <token>`; requests from web pages (with an `Origin` header) are refused.
 - An orange icon next to the tab count shows that it's on.
+- Agents see the tabs of every space (`/tabs` says which space each is in); selecting a tab in another space
+  goes to that space. A Peek isn't a tab and isn't reachable until you keep it.
 - Settings → Agents shows the config for Claude Desktop (one click, with a backup of your config),
   Claude Code (`claude mcp add …`) and Cursor.
 - **Running JavaScript in pages (`/eval`) is a second, separate switch.** It lets an agent read or
@@ -188,7 +228,7 @@ restart that app, and ask it to open a page with `cam-browser`. The same screen 
 
 ## Known gaps
 
-Cam is an early release. Right now there's one window only, no pinned tabs or tab groups, no warning list for
+Cam is an early release. Right now there's one window only, no page translation, no warning list for
 known phishing sites (WebKit doesn't offer one to other apps), no tab sync with iPhone, not every Chrome extension works (ones that
 talk to a desktop app or use Chrome-only features may not, and there's no Chrome Web Store button yet), no
 independent security audit and no automatic updates. It isn't signed or notarized by Apple, so the

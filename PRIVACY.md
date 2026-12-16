@@ -13,16 +13,21 @@ with it. Every sentence below describes how the code in this repository behaves.
 
 ## What stays on your Mac
 
-- History, favorites, session (open tabs), Magnet clips and settings:
+- History, favorites, session (open tabs, spaces, folders), archived tabs (`archive.json`), the elements you hid
+  on pages (`hidden-elements.json`), Magnet clips and settings:
   `~/Library/Application Support/Cam Browser/` and the preferences domain `app.cam.browser`.
-- Cookies, website data and cache: WebKit's storage for `app.cam.browser`.
+- Cookies, website data and cache: WebKit's storage for `app.cam.browser`. A space with **its own logins** has a
+  separate store of its own; sites in it don't see the cookies of your other spaces. Clearing browsing data
+  clears every store, and deleting such a space removes its store.
 - Saved passwords: an AES-GCM encrypted file in the folder above; its key is in your macOS Keychain.
 - API keys for AI providers: only in your macOS Keychain ("Cam Browser AI"), never in preferences or logs.
 
 ## Private tabs (⌘⇧N)
 
 Private tabs use an in-memory data store: their cookies, storage and cache disappear when Cam
-quits, and they are never written to history, the session, the Magnet or sent to any AI.
+quits, and they are never written to history, the session, the tab archive, the Magnet or sent to any AI
+(a Peek opened from a private tab is private too; Tidy Tabs leaves private tabs out; an element you hide in a
+private tab is hidden for now but not remembered).
 Camera and microphone answers given in them aren't remembered, they can't send notifications, and
 agents connected to Cam can't see or use them.
 They don't hide you from websites, your network or your employer, and files you download from
@@ -55,6 +60,10 @@ Cam doesn't ask for your location, screen recording or accessibility.
   - Anthropic API, an OpenAI-compatible service or Claude Code: the text goes to that service under
     its own privacy policy. Cam asks once before the first request to each service.
   - Password field contents and private tabs are never sent.
+- **Tidy Tabs** sends the titles and site names of the open tabs of the current space (never private tabs) to your
+  AI provider to name the groups. With Apple Intelligence that stays on your Mac; with no provider, tabs are
+  grouped by site and nothing is sent.
+- **Peek's ✨ button** sends the text of the page in the Peek to your AI provider, like Ask does.
 - **Wikipedia race** asks Wikipedia's public API for article links.
 - **Agent control** (off by default) only listens on 127.0.0.1; nothing is sent over the network.
 

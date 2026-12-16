@@ -47,6 +47,17 @@ enum Media {
           await v.requestPictureInPicture(); return 'ok';
         } catch (e) { return 'err: ' + e.message; }
       };
+      // Leaving the tab while a video plays: it pops out by itself (⌥⇧O from Cam, a real key event).
+      window.__camPiPAuto = () => {
+        const v = [...document.querySelectorAll('video')].find(x => !x.paused && !x.ended && x.readyState > 2 && x.clientWidth >= 200);
+        if (!v || !v.webkitSupportsPresentationMode || !v.webkitSupportsPresentationMode('picture-in-picture')) return 'none';
+        if (v.webkitPresentationMode !== 'inline') return 'none';
+        try { v.webkitSetPresentationMode('picture-in-picture'); window.__camAutoPiP = v; return 'ok'; } catch (e) { return 'err'; }
+      };
+      // Coming back: a video that popped out by itself returns to the page.
+      window.__camPiPBack = () => { const v = window.__camAutoPiP; window.__camAutoPiP = null;
+        if (v && v.webkitPresentationMode === 'picture-in-picture') { try { v.webkitSetPresentationMode('inline'); } catch (e) {} return true; }
+        return false; };
       // [ and ] change speed, \ resets — only when a video exists and you're not typing.
       // (Option is allowed: on some keyboard layouts [ ] are Option+8 / Option+9.)
       document.addEventListener('keydown', e => {
@@ -54,6 +65,11 @@ enum Media {
         if (e.altKey && e.shiftKey && e.code === 'KeyP') {
           e.preventDefault(); e.stopPropagation();
           window.__camPiP().then(r => post({ type: 'pip', result: r }));
+          return;
+        }
+        if (e.altKey && e.shiftKey && e.code === 'KeyO' && e.isTrusted) {
+          e.preventDefault(); e.stopPropagation();
+          window.__camPiPAuto();
           return;
         }
         const t = e.target;
@@ -83,7 +99,7 @@ final class MediaHandler: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
         MainActor.assumeIsolated {
-            guard let model, let tab = model.tabs.first(where: { $0.webView === message.webView }),
+            guard let model, let tab = model.tab(for: message.webView),
                   let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
             switch type {
             case "pip":

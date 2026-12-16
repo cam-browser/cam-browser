@@ -9,6 +9,18 @@ final class Tab: Identifiable {
     let id = UUID()
     /// Private tab: its own non-persistent data store; nothing goes to history, session, Magnet or AI.
     let isPrivate: Bool
+    /// The space this tab lives in.
+    var spaceID: UUID
+    /// Its space keeps its own logins (a separate data store). Extensions don't run here.
+    let isolated: Bool
+    /// Pinned tabs stay in the sidebar; closing one sends it home (`pinnedURL`), asleep.
+    var pinned = false
+    var pinnedURL: URL?
+    /// The title it had when pinned, shown again once it goes home.
+    var pinnedTitle: String?
+    var folderID: UUID?
+    /// Extensions never see private tabs or tabs of a space with its own logins.
+    var noExtensions: Bool { isPrivate || isolated }
     @ObservationIgnored private(set) var webView: WKWebView
     @ObservationIgnored private let configuration: WKWebViewConfiguration
     @ObservationIgnored weak var uiDelegate: WKUIDelegate? { didSet { webView.uiDelegate = uiDelegate } }
@@ -51,9 +63,11 @@ final class Tab: Identifiable {
 
     /// `restoring`: create the tab asleep with a saved address (session restore).
     init(configuration: WKWebViewConfiguration, restoring savedURL: URL? = nil, title savedTitle: String? = nil,
-         isPrivate: Bool = false) {
+         isPrivate: Bool = false, space: UUID, isolated: Bool = false) {
         self.configuration = configuration
         self.isPrivate = isPrivate
+        self.spaceID = space
+        self.isolated = isolated
         webView = Self.makeWebView(configuration)
         if let savedURL {
             url = savedURL
@@ -157,6 +171,16 @@ final class Tab: Identifiable {
         canGoBack = false
         canGoForward = false
         loginFormPresent = false
+        isPlayingAudio = false
+        isMuted = false
+    }
+
+    /// A pinned tab goes home: back to the address it was pinned at, asleep.
+    func resetToPinned() {
+        guard pinned, let home = pinnedURL else { return }
+        if !isAsleep { url = url ?? home; sleep() }
+        url = home
+        title = pinnedTitle ?? home.host ?? title
     }
 
     /// The page's background colour: <body>, else <html>, else white.
@@ -181,14 +205,38 @@ final class Tab: Identifiable {
 
 @MainActor @Observable
 final class BrowserModel {
+    /// Every tab of every space, in sidebar order. The sidebar shows the current space's.
     var tabs: [Tab] = [] { didSet { scheduleSessionSave() } }
+    // Spaces, folders, split view, peek (logic in Spaces.swift / Split.swift).
+    var spaces: [Space] = [] { didSet { scheduleSessionSave() } }
+    var folders: [TabFolder] = [] { didSet { scheduleSessionSave() } }
+    var spaceID = UUID() { didSet { if spaceID != oldValue { scheduleSessionSave() } } }
+    /// The tab each space was last on, so coming back lands where you left.
+    @ObservationIgnored var lastSelectedInSpace: [UUID: UUID] = [:]
+    @ObservationIgnored var spaceConfigurations: [UUID: WKWebViewConfiguration] = [:]
+    var spaceEditor: SpaceDraft?
+    var splits: [SplitPair] = []
+    var peek: Tab?
+    /// Spark's few lines about the page in the Peek.
+    var peekSummary = ""
+    var peekBusy = false
+    /// The tabs on screen now: the selected one, the other half of its split, a Peek.
+    var shownIDs: Set<UUID> { Set([selectedID, splitPartner(of: selected)?.id, peek?.id].compactMap { $0 }) }
+    let bar = CommandBar()
+    let archive = ArchiveStore()
     var selectedID: UUID? {
         didSet {
             guard selectedID != oldValue else { return }
             // A light tap when *you* switch tabs (not at launch, not while Claude is driving).
             if oldValue != nil && !agentActive { Haptic.tick() }
             tabs.first { $0.id == oldValue }?.lastActive = Date()
+            if let s = tabs.first(where: { $0.id == selectedID }) {
+                if s.spaceID != spaceID { spaceID = s.spaceID }      // an agent or a link picked a tab elsewhere
+                lastSelectedInSpace[s.spaceID] = s.id
+            }
             selected?.wakeIfNeeded()
+            splitPartner(of: selected)?.wakeIfNeeded()
+            if oldValue != nil { autoPictureInPicture(leaving: oldValue) }
             findOpen = false
             SiteLogin.dismiss()
             scheduleSessionSave()
@@ -365,6 +413,7 @@ final class BrowserModel {
                                            injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
         if adBlockEnabled { ucc.addUserScript(AdBlock.youtubeScript) }
+        if let hidden = HiddenElements.shared.userScript { ucc.addUserScript(hidden) }      // elements you hid
     }
 
     func applyAdBlock() {
@@ -391,15 +440,17 @@ final class BrowserModel {
     var effectiveOpacity: Double {
         if isFullScreen { return 1 }
         if tourPlaying { return max(glassOpacity, 0.5) }       // the tour is there to be read
-        return introPlaying ? 0 : max(glassOpacity, 0.35 * nightFactor)
+        return introPlaying ? 0 : max(currentSpace?.opacity ?? glassOpacity, 0.35 * nightFactor)
     }
+    /// What tints the glass: the space's own colour if it has one, else the page's.
+    var tintSource: NSColor? { currentSpace?.color ?? (pageTintEnabled ? selected?.pageColor : nil) }
     /// The colour the glass is filled with (page background when enabled).
     var glassColor: NSColor {
-        GlassColor.base(page: pageTintEnabled ? selected?.pageColor : nil, night: nightFactor, dark: systemDark)
+        GlassColor.base(page: tintSource, night: nightFactor, dark: systemDark)
     }
     /// A light wash of that colour on the glass itself, so even 0% opacity carries the hue.
     var glassTint: NSColor? {
-        (pageTintEnabled && selected?.pageColor != nil) || nightFactor > 0.01 || systemDark
+        tintSource != nil || nightFactor > 0.01 || systemDark
             ? glassColor.withAlphaComponent(0.35) : nil
     }
     /// Dark page backgrounds get light sidebar text.
@@ -479,7 +530,7 @@ final class BrowserModel {
     @ObservationIgnored private lazy var loginHandler = LoginMessageHandler(model: self)
     @ObservationIgnored private lazy var navHandler = NavigationHandler(model: self)
     /// Private tabs share one in-memory data store (cookies, cache, storage), gone when Cam quits.
-    @ObservationIgnored private lazy var privateConfiguration: WKWebViewConfiguration = {
+    @ObservationIgnored lazy var privateConfiguration: WKWebViewConfiguration = {
         let c = configuration.copy() as! WKWebViewConfiguration
         c.websiteDataStore = .nonPersistent()
         c.webExtensionController = nil                     // extensions never run in private tabs
@@ -492,6 +543,7 @@ final class BrowserModel {
     }
     @ObservationIgnored private lazy var notificationBridge = NotificationBridge(model: self)
     @ObservationIgnored private lazy var mediaHandler = MediaHandler(model: self)
+    @ObservationIgnored private lazy var hideHandler = HideHandler(model: self)
 
     init() {
         let config = WKWebViewConfiguration()
@@ -511,10 +563,11 @@ final class BrowserModel {
         Login.install(on: config.userContentController, handler: loginHandler)
         config.userContentController.add(notificationBridge, name: "camNotify")   // page world
         config.userContentController.add(mediaHandler, contentWorld: Login.world, name: "camMedia")
+        config.userContentController.add(hideHandler, contentWorld: Login.world, name: "camHide")
         config.userContentController.addUserScript(Login.userScript)
         buddy.model = self
         race.model = self
-        if !restoreSession() { newTab() }
+        if !restoreSession() { newTab(space: spaceID) }
         applyAdBlock()
         // Every 15 s: save the session; put long-unseen tabs to sleep.
         Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
@@ -644,25 +697,31 @@ final class BrowserModel {
         return askAnswer
     }
 
-    var selected: Tab? { tabs.first { $0.id == selectedID } ?? tabs.first }
+    var selected: Tab? { tabs.first { $0.id == selectedID } ?? tabs.first { $0.spaceID == spaceID } ?? tabs.first }
 
     @discardableResult
     func newTab(url: URL? = nil, configuration: WKWebViewConfiguration? = nil, select: Bool = true,
-                isPrivate: Bool = false) -> Tab {
-        let tab = Tab(configuration: configuration ?? (isPrivate ? privateConfiguration : self.configuration), isPrivate: isPrivate)
+                isPrivate: Bool = false, space: UUID? = nil, after opener: Tab? = nil) -> Tab {
+        let sid = space ?? opener?.spaceID ?? spaceID
+        let isolated = !isPrivate && spaces.first { $0.id == sid }?.isolated == true
+        let tab = Tab(configuration: configuration ?? (isPrivate ? privateConfiguration : self.configuration(forSpace: sid)),
+                      isPrivate: isPrivate, space: sid, isolated: isolated)
         wire(tab)
-        let insertAt = (tabs.firstIndex { $0.id == selectedID }).map { $0 + 1 } ?? tabs.count
+        // Right after the tab it came from, when that is an ordinary tab of the same space; else at the end.
+        let anchor = opener ?? tabs.first { $0.id == selectedID }
+        let insertAt = anchor.flatMap { a in a.spaceID == sid && !a.pinned ? tabs.firstIndex { $0.id == a.id } : nil }
+            .map { $0 + 1 } ?? tabs.count
         Motion.run(Motion.snappy) {
             tabs.insert(tab, at: insertAt)
             if select { selectedID = tab.id }
         }
-        if !isPrivate { ExtensionManager.shared.tabOpened(tab) }
+        if !tab.noExtensions { ExtensionManager.shared.tabOpened(tab) }
         if let url { tab.load(url) }
         else if !isPrivate, let home = StartPageSettings.shared.newTabTarget { tab.load(home) }
         return tab
     }
 
-    private func wire(_ tab: Tab) {
+    func wire(_ tab: Tab) {
         tab.uiDelegate = uiDelegate
         tab.navigationDelegate = navHandler
         tab.onTitleChange = { [weak self] in self?.updateDockBadge() }
@@ -687,7 +746,7 @@ final class BrowserModel {
 
     /// Saves half a second after the last change (opening/closing/switching tabs, a page loading),
     /// so even a crash or force-quit keeps your tabs. Coalesces bursts into one write.
-    private func scheduleSessionSave() {
+    func scheduleSessionSave() {
         sessionDirty = true
         sessionSaveTask?.cancel()
         sessionSaveTask = Task { @MainActor in
@@ -698,28 +757,67 @@ final class BrowserModel {
     }
 
     func saveSession() {
-        let list = tabs.compactMap { t -> [String: String]? in
-            guard !t.isPrivate, let u = t.url?.absoluteString else { return nil }
-            return ["url": u, "title": t.title]
+        // Every value is a string, so an older Cam can still read the tab list.
+        var sel = 0
+        var list: [[String: String]] = []
+        for t in tabs where !t.isPrivate {
+            guard let u = (t.url ?? t.pinnedURL)?.absoluteString else { continue }
+            if t.id == selectedID { sel = list.count }
+            var d = ["url": u, "title": t.title, "space": t.spaceID.uuidString,
+                     "seen": String(Int(t.lastActive.timeIntervalSince1970))]
+            if t.pinned {
+                d["pinned"] = "1"
+                d["home"] = t.pinnedURL?.absoluteString ?? u
+                if let pt = t.pinnedTitle { d["homeTitle"] = pt }
+            }
+            if let f = t.folderID { d["folder"] = f.uuidString }
+            if lastSelectedInSpace[t.spaceID] == t.id { d["last"] = "1" }
+            list.append(d)
         }
-        let sel = tabs.filter { $0.url != nil && !$0.isPrivate }.firstIndex { $0.id == selectedID } ?? 0
-        UserDefaults.standard.set(["tabs": list, "selected": sel], forKey: Self.sessionKey)
+        UserDefaults.standard.set(["tabs": list, "selected": sel, "space": spaceID.uuidString,
+                                   "spaces": spaces.map(\.stored), "folders": folders.map(\.stored)],
+                                  forKey: Self.sessionKey)
         sessionDirty = false
     }
 
-    /// Restores last session's tabs asleep; only the selected one loads.
+    /// Restores last session's spaces and tabs asleep; only the selected one loads.
     private func restoreSession() -> Bool {
-        guard let d = UserDefaults.standard.dictionary(forKey: Self.sessionKey),
-              let list = d["tabs"] as? [[String: String]], !list.isEmpty else { return false }
+        let d = UserDefaults.standard.dictionary(forKey: Self.sessionKey) ?? [:]
+        spaces = (d["spaces"] as? [[String: String]] ?? []).compactMap(Space.init(stored:))
+        if spaces.isEmpty { spaces = [Space(name: L("Home"), symbol: "house.fill")] }      // first run, or an older Cam's session
+        folders = (d["folders"] as? [[String: String]] ?? []).compactMap(TabFolder.init(stored:))
+            .filter { f in spaces.contains { $0.id == f.spaceID } }
+        spaceID = (d["space"] as? String).flatMap(UUID.init(uuidString:)).flatMap { id in spaces.first { $0.id == id }?.id } ?? spaces[0].id
+        guard let list = d["tabs"] as? [[String: String]], !list.isEmpty else { return false }
+        var restored: [Tab] = []
         for item in list {
             guard let s = item["url"], let u = URL(string: s) else { continue }
-            let tab = Tab(configuration: configuration, restoring: u, title: item["title"])
+            let sid = item["space"].flatMap(UUID.init(uuidString:)).flatMap { id in spaces.first { $0.id == id }?.id } ?? spaces[0].id
+            let tab = Tab(configuration: configuration(forSpace: sid), restoring: u, title: item["title"], space: sid,
+                          isolated: spaces.first { $0.id == sid }?.isolated == true)
+            if item["pinned"] == "1" {
+                tab.pinned = true
+                tab.pinnedURL = item["home"].flatMap(URL.init(string:)) ?? u
+                tab.pinnedTitle = item["homeTitle"]
+                tab.folderID = item["folder"].flatMap(UUID.init(uuidString:)).flatMap { id in folders.first { $0.id == id && $0.spaceID == sid }?.id }
+            }
+            if let seen = item["seen"].flatMap(Double.init) { tab.lastActive = Date(timeIntervalSince1970: seen) }
+            if item["last"] == "1" { lastSelectedInSpace[sid] = tab.id }
             wire(tab)
-            tabs.append(tab)
+            restored.append(tab)
         }
-        guard !tabs.isEmpty else { return false }
-        let sel = min(max(0, d["selected"] as? Int ?? 0), tabs.count - 1)
-        selectedID = tabs[sel].id
+        guard !restored.isEmpty else { return false }
+        tabs = restored
+        let saved = (d["selected"] as? Int) ?? (d["selected"] as? String).flatMap(Int.init) ?? 0
+        let sel = tabs[min(max(0, saved), tabs.count - 1)]
+        // The window opens on the space it was in; if that space has no tab left, on the selected tab's.
+        if let here = tabs.first(where: { $0.id == sel.id && $0.spaceID == spaceID })
+            ?? lastSelectedInSpace[spaceID].flatMap({ id in tabs.first { $0.id == id } })
+            ?? tabs.first(where: { $0.spaceID == spaceID }) {
+            selectedID = here.id
+        } else {
+            selectedID = sel.id
+        }
         return true
     }
 
@@ -731,7 +829,9 @@ final class BrowserModel {
         guard housekeepingTick % 4 == 0 else { return }      // once a minute
         let cutoff = Date().addingTimeInterval(-10 * 60)     // unseen for 10 minutes
         let notifying = Set(SitePermissions.notifications.filter { $0.value == "granted" }.keys)
-        for tab in tabs where tab.id != selectedID && !tab.isAsleep && tab.url != nil && tab.lastActive < cutoff {
+        archiveOldTabs()
+        let shown = shownIDs
+        for tab in tabs where !shown.contains(tab.id) && !tab.isAsleep && tab.url != nil && tab.lastActive < cutoff {
             // Sites allowed to notify (WhatsApp, Gmail…) must stay awake or they can't.
             if let h = tab.url?.host, notifying.contains(h) { continue }
             // Never put a tab playing sound/video to sleep.
@@ -770,12 +870,12 @@ final class BrowserModel {
         showToast("%\(Int((next * 100).rounded()))")
     }
 
-    func showToast(_ text: String) {
+    func showToast(_ text: String, seconds: Double = 1.2) {
         toastID += 1
         let id = toastID
         toast = text
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.2))
+            try? await Task.sleep(for: .seconds(seconds))
             if toastID == id { toast = nil }
         }
     }
@@ -783,28 +883,55 @@ final class BrowserModel {
     func close(_ tab: Tab) {
         guard let i = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         tab.webView.stopLoading()
+        endSplit(containing: tab)
+        let wasSelected = selectedID == tab.id
+        let order = orderedTabs(in: tab.spaceID)
+        let at = order.firstIndex { $0.id == tab.id }
+        if tab.pinned {
+            // A pinned tab doesn't go away: it goes home, and you go back to where you were.
+            tab.resetToPinned()
+            guard wasSelected else { return }
+            if let back = order.filter({ $0.id != tab.id && !$0.isAsleep }).max(by: { $0.lastActive < $1.lastActive })
+                ?? order.first(where: { $0.id != tab.id && !$0.pinned }) {
+                Motion.run(Motion.snappy) { selectedID = back.id }
+            } else {
+                newTab(space: tab.spaceID)
+                focusAddressRequest += 1
+            }
+            return
+        }
         rememberClosed(tab, at: i)
-        ExtensionManager.shared.tabClosed(tab)
+        if !tab.noExtensions { ExtensionManager.shared.tabClosed(tab) }
         Motion.run(Motion.snappy) { tabs.remove(at: i) }
         updateDockBadge()
-        if tabs.isEmpty {
-            newTab()
+        guard wasSelected || selected == nil else { return }
+        // The tab that takes its place: the next ordinary tab, else the one before, else the last one you used.
+        let rest = order.filter { $0.id != tab.id }
+        let open = rest.filter { !$0.pinned }
+        if let at, let next = order[(at + 1)...].first(where: { !$0.pinned }) ?? open.last
+            ?? rest.filter({ !$0.isAsleep }).max(by: { $0.lastActive < $1.lastActive }) {
+            Motion.run(Motion.snappy) { selectedID = next.id }
+        } else {
+            newTab(space: tab.spaceID)
             focusAddressRequest += 1
-        } else if selectedID == tab.id {
-            Motion.run(Motion.snappy) { selectedID = tabs[min(i, tabs.count - 1)].id }
         }
     }
 
-    func closeSelected() { if let s = selected { close(s) } }
+    func closeSelected() {
+        if peek != nil { closePeek(); return }
+        if let s = selected { close(s) }
+    }
 
     func select(offset: Int) {
-        guard let s = selected, let i = tabs.firstIndex(where: { $0.id == s.id }) else { return }
-        Motion.run(Motion.snappy) { selectedID = tabs[(i + offset + tabs.count) % tabs.count].id }
+        let order = orderedTabs(in: spaceID)
+        guard let s = selected, let i = order.firstIndex(where: { $0.id == s.id }) else { return }
+        Motion.run(Motion.snappy) { selectedID = order[(i + offset + order.count) % order.count].id }
     }
 
     func select(index: Int) {
-        guard tabs.indices.contains(index) else { return }
-        Motion.run(Motion.snappy) { selectedID = tabs[index].id }
+        let order = orderedTabs(in: spaceID)
+        guard order.indices.contains(index) else { return }
+        Motion.run(Motion.snappy) { selectedID = order[index].id }
     }
 
     /// What the user typed in the address bar → load it in the current tab.
@@ -823,8 +950,9 @@ final class PopupDelegate: NSObject, WKUIDelegate {
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         MainActor.assumeIsolated { () -> WKWebView? in
             // WebKit loads the request into the view we return (same configuration as the opener).
-            let opener = model?.tabs.first { $0.webView === webView }
-            return model?.newTab(configuration: configuration, isPrivate: opener?.isPrivate ?? false).webView
+            let opener = model?.tab(for: webView)
+            if let model, model.peek?.id == opener?.id, opener != nil { model.keepPeek() }   // a peek that opens windows becomes a tab
+            return model?.newTab(configuration: configuration, isPrivate: opener?.isPrivate ?? false, after: opener).webView
         }
     }
 }

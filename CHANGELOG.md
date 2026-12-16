@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2
+
+- **Split View**: separating the two pages could leave the window blank until you switched tabs. The page now stays.
+- **Text fields**: click anywhere in the address bar or the start page's search field, its icon and edges included, and
+  type. The first click selects the whole address, so what you type replaces it. The pointer turns into the I-beam.
+- **Under the pointer**: tabs, folders, favorites, spaces and buttons light up softly, so you can see what you're about to click.
+- **Spaces in Dark Mode**: light glass colours (purple, green, yellow…) keep their colour instead of fading to grey.
+- A Peek no longer flashes white as it closes.
+- The import step in the setup says that Arc's spaces come too, and shows its whole result line.
+
 ## 0.2.1
 
 - **Command bar (⌘T)**: a full address (pasting `https://…`) opens the page. In 0.2.0 it was sent to your search

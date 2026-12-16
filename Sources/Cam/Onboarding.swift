@@ -50,7 +50,7 @@ struct OnboardingView: View {
         switch model.onboardingStep {
         case 0: return L("A clear, quiet browser for your Mac.")
         case 1: return L("Spark, your AI helper, works with the AI you choose.")
-        case 2: return L("Bring your bookmarks and history.")
+        case 2: return L("Bring your bookmarks and history, and your spaces from Arc.")
         default: return L("Permissions, all in one place.")
         }
     }
@@ -101,7 +101,7 @@ struct OnboardingView: View {
 
     private var importStep: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Form { ImportControls(model: model) }.formStyle(.grouped).frame(height: 170)
+            Form { ImportControls(model: model) }.formStyle(.grouped).frame(height: 200)
             Text("Passwords and Safari need a separate step: Settings → Import.").font(.caption).foregroundStyle(.secondary)
             HStack {
                 if model.isDefaultBrowser {

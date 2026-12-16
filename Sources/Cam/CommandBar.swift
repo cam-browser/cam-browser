@@ -288,6 +288,7 @@ struct CommandBarView: View {
                           text: $bar.text)
                     .textFieldStyle(.plain)
                     .font(.system(size: 17))
+                    .pointerStyle(.horizontalText)
                     .focused($focused)
                     .onSubmit { model.runBar(bar.highlighted) }
                     .onKeyPress(keys: [.return]) { press in

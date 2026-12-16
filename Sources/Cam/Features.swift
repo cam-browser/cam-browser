@@ -23,15 +23,20 @@ enum GlassColor {
     static let amber = NSColor(srgbRed: 1.0, green: 0.62, blue: 0.30, alpha: 1)
 
     /// The glass colour: the page's background (any colour), warmed at night.
-    static func base(page: NSColor?, night: Double, dark: Bool) -> NSColor {
+    /// `chosen`: a space's own colour. In Dark Mode it is darkened only as far as light text needs, so it stays that colour.
+    static func base(page: NSColor?, night: Double, dark: Bool, chosen: Bool = false) -> NSColor {
         let fallback = dark ? NSColor(srgbRed: 0.12, green: 0.12, blue: 0.13, alpha: 1) : NSColor(white: 0.97, alpha: 1)
         var c = page?.usingColorSpace(.sRGB) ?? fallback.usingColorSpace(.sRGB)!
         // Mac in Dark Mode: a light page colour becomes a deep version of itself.
-        if dark, luminance(c) > 0.45 {
-            c = c.blended(withFraction: 0.85, of: NSColor(srgbRed: 0.07, green: 0.07, blue: 0.08, alpha: 1)) ?? c
+        let deep = NSColor(srgbRed: 0.07, green: 0.07, blue: 0.08, alpha: 1)
+        if dark, !chosen, luminance(c) > 0.45 { c = c.blended(withFraction: 0.85, of: deep) ?? c }
+        if night > 0.01 { c = c.blended(withFraction: 0.3 * night, of: amber) ?? c }
+        // After the night warmth, which lightens: light text needs 0.4 or less, small grey text less still.
+        if dark, chosen, luminance(c) > 0.28 {
+            let l = luminance(c)
+            c = c.blended(withFraction: (l - 0.28) / (l - luminance(deep)), of: deep) ?? c
         }
-        guard night > 0.01 else { return c }
-        return c.blended(withFraction: 0.3 * night, of: amber) ?? c
+        return c
     }
 
     /// Darkens light pages that have no dark mode of their own (invert + fix media back).

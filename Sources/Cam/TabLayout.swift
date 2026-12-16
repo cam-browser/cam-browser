@@ -66,7 +66,7 @@ private struct PillGlass: ViewModifier {
             content.glassEffect(.regular.tint(.white.opacity(0.35)).interactive(), in: Capsule())
                 .glassEffectID("selected-htab", in: ns)
         } else {
-            content.background(Capsule().fill(.white.opacity(hovering ? 0.14 : 0.06)))
+            content.hoverLight(14, on: hovering).background(Capsule().fill(.white.opacity(0.06)))
         }
     }
 }

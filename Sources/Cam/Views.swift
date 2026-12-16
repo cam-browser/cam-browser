@@ -271,7 +271,7 @@ struct ContentView: View {
                         }
                         Button { model.newTabCommand() } label: {
                             Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
-                                .frame(width: 30, height: 28).contentShape(Rectangle())
+                                .frame(width: 30, height: 28).contentShape(Rectangle()).hoverLight(9)
                         }
                         .buttonStyle(.pressable).foregroundStyle(.secondary).help("New tab (⌘T)")
                     }
@@ -330,6 +330,7 @@ struct ContentView: View {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 13, weight: .semibold))
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
+                        .hoverLight(8)
                 }
                 .buttonStyle(.pressable)
                 .help("Share")
@@ -390,6 +391,7 @@ struct ContentView: View {
                 Image(systemName: "slider.horizontal.3").font(.system(size: 12, weight: .semibold))
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
+                    .hoverLight(15)
             }
             .buttonStyle(.pressable)
             .glassEffect(.regular.interactive(), in: Circle())
@@ -403,6 +405,7 @@ struct ContentView: View {
                 Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold))
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
+                    .hoverLight(15)
             }
             .buttonStyle(.pressable)
             .glassEffect(model.askOpen ? .regular.tint(.purple.opacity(0.35)).interactive() : .regular.interactive(),
@@ -415,6 +418,7 @@ struct ContentView: View {
                     .foregroundStyle(model.nightOn ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
+                    .hoverLight(15)
             }
             .buttonStyle(.pressable)
             .glassEffect(model.nightOn ? .regular.tint(.orange.opacity(0.35)).interactive() : .regular.interactive(),
@@ -424,6 +428,7 @@ struct ContentView: View {
                 Image(systemName: "paperclip").font(.system(size: 12, weight: .semibold))
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
+                    .hoverLight(15)
                     .overlay(alignment: .topTrailing) {
                         if !model.magnet.items.isEmpty {
                             Text("\(model.magnet.items.count)")
@@ -445,6 +450,7 @@ struct ContentView: View {
                     Image(systemName: "sidebar.left").font(.system(size: 12, weight: .semibold))
                         .frame(width: 30, height: 30)
                         .contentShape(Circle())
+                        .hoverLight(15)
                 }
                 .buttonStyle(.pressable)
                 .glassEffect(.regular.interactive(), in: Circle())
@@ -538,6 +544,7 @@ struct ContentView: View {
                             .padding(.horizontal, 10)
                             .frame(height: 34)
                             .contentShape(Rectangle())
+                            .hoverLight(10)
                         }
                         .buttonStyle(.pressable)
                         .foregroundStyle(.secondary)
@@ -618,6 +625,7 @@ struct ContentView: View {
             TextField("Search or enter address", text: $model.addressText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
+                .pointerStyle(.horizontalText)
                 .foregroundStyle(site == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.clear))
                 .overlay(alignment: .leading) {
                     if let site {
@@ -676,6 +684,7 @@ struct ContentView: View {
                 .animation(.easeOut(duration: 0.2), value: tab.progress)
             }
         }
+        .fieldClick(focused: addressFocused, trailing: ["http", "https"].contains(tab?.url?.scheme ?? "") ? 34 : 0) { addressFocused = true }
         .glassEffect(.regular, in: Capsule())
         .tourAnchor(.address)
     }
@@ -685,6 +694,7 @@ struct ContentView: View {
             Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
+                .hoverLight(8, on: enabled ? nil : false)
         }
         .buttonStyle(.pressable)
         .disabled(!enabled)
@@ -777,7 +787,8 @@ struct FindBar: View {
             TextField("Find in page", text: $model.findText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
-                .frame(width: 170)
+                .frame(width: 170, height: 34)
+                .fieldClick(focused: focused) { focused = true }
                 .focused($focused)
                 .onSubmit { model.find(backwards: NSEvent.modifierFlags.contains(.shift)) }
                 .onChange(of: model.findText) { model.find() }
@@ -866,6 +877,7 @@ struct AskPanel: View {
                     .lineLimit(1...4)
                     .focused($focused)
                     .onSubmit { Task { await model.ask(model.askQuestion) } }
+                    .pointerStyle(.horizontalText)
                 if model.askBusy { ProgressView().controlSize(.small) }
             }
             if !model.askAnswer.isEmpty {
@@ -1079,11 +1091,7 @@ struct SelectedGlass: ViewModifier {
                                 in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .glassEffectID("selected-tab", in: ns)
         } else {
-            content.background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(.white.opacity(hovering ? 0.12 : 0))
-                    .animation(Motion.reduce ? nil : .easeOut(duration: 0.15), value: hovering)
-            )
+            content.hoverLight(10, on: hovering)
         }
     }
 }
@@ -1132,8 +1140,31 @@ struct WebViewHost: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    /// Where a page sits. While one view fades out and another fades in (leaving Split View), both ask for the
+    /// same page: the newer one keeps it, or the page would leave with the old one.
+    final class Holder: NSView {
+        private static var made = 0
+        private static let all = NSHashTable<Holder>.weakObjects()
+        let order: Int
+        var gone = false
+        weak var page: WKWebView?
+        init() { Self.made += 1; order = Self.made; super.init(frame: .zero); Self.all.add(self) }
+        required init?(coder: NSCoder) { nil }
+
+        /// This view is going away: a view still on screen that was refused the page gets it now.
+        func leave() {
+            gone = true
+            guard let page, page.superview === self, page.fullscreenState == .notInFullscreen,
+                  let next = Self.all.allObjects.filter({ !$0.gone && $0.page === page }).max(by: { $0.order < $1.order })
+            else { return }
+            WebViewHost.attach(page, to: next)
+        }
+    }
+
+    static func dismantleNSView(_ v: NSView, coordinator: Coordinator) { (v as? Holder)?.leave() }
+
     func makeNSView(context: Context) -> NSView {
-        let v = NSView()
+        let v = Holder()
         v.wantsLayer = true
         v.layer?.masksToBounds = true
         v.layer?.cornerCurve = .continuous
@@ -1142,6 +1173,7 @@ struct WebViewHost: NSViewRepresentable {
 
     func updateNSView(_ container: NSView, context: Context) {
         container.layer?.cornerRadius = cornerRadius
+        (container as? Holder)?.page = webView
         context.coordinator.watch(webView, in: container)
         // While a video is in full screen, WebKit has moved the page into its own window and left
         // a placeholder here: taking the page back now would strand it when the video exits.
@@ -1151,6 +1183,8 @@ struct WebViewHost: NSViewRepresentable {
 
     static func attach(_ webView: WKWebView, to container: NSView) {
         if webView.superview === container, !container.constraints.isEmpty { return }
+        if let here = webView.superview as? Holder, let asking = container as? Holder, here !== asking,
+           !here.gone, here.order > asking.order { return }
         container.subviews.forEach { if $0 !== webView { $0.removeFromSuperview() } }
         if webView.superview !== container { webView.removeFromSuperview(); container.addSubview(webView) }
         webView.translatesAutoresizingMaskIntoConstraints = false

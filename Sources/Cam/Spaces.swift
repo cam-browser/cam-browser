@@ -231,7 +231,6 @@ extension BrowserModel {
         for t in gone {
             endSplit(containing: t)
             if !t.noExtensions { ExtensionManager.shared.tabClosed(t) }
-            NowPlaying.shared.ended(t)
             t.retire()
         }
         let wasIsolated = spaces[i].isolated
@@ -294,7 +293,6 @@ extension BrowserModel {
         wire(new)
         if !new.noExtensions { ExtensionManager.shared.tabOpened(new) }
         if lastSelectedInSpace[old.spaceID] == old.id { lastSelectedInSpace[old.spaceID] = nil }
-        NowPlaying.shared.ended(old)
         old.retire()
         return new
     }

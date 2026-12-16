@@ -20,6 +20,13 @@ enum AddressResolver {
         return searchURL(text)
     }
 
+    /// Does this open as a page rather than a search? A full URL ("https://…", pasted) or an address without its scheme.
+    static func opensDirectly(_ input: String) -> Bool {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let u = url(for: text) else { return false }
+        return looksLikeAddress(text) || u.absoluteString == URL(string: text)?.absoluteString
+    }
+
     /// Like `url(for:)` but only http/https (for the control port and cam:// links).
     static func webURL(for input: String) -> URL? {
         guard let u = url(for: input), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return nil }

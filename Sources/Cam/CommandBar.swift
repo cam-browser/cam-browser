@@ -148,7 +148,7 @@ extension BrowserModel {
             return
         }
         let lower = q.lowercased()
-        let primary: BarRow = AddressResolver.looksLikeAddress(q)
+        let primary: BarRow = AddressResolver.opensDirectly(q)
             ? BarRow(id: "open", icon: "globe", title: q, hint: L("Open")) { m in
                 if let u = AddressResolver.url(for: q) { m.openFromBar(u) } }
             : BarRow(id: "search", icon: "magnifyingglass", title: q, hint: SearchSettings.shared.engine.title) { m in

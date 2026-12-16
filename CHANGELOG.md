@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- **Command bar (⌘T)**: a full address (pasting `https://…`) opens the page. In 0.2.0 it was sent to your search
+  engine as a search instead. The address bar (⌘L) was never affected.
+
 ## 0.2.0
 
 For people coming from Arc: spaces, pinned tabs and folders, a command bar, Split View and Peek.

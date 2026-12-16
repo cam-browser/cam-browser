@@ -2,7 +2,7 @@
 
 **A browser made of real glass. Native to macOS, with spaces, folders and Split View, and a free AI helper that runs on your Mac.**
 
-**Website:** [cam-browser.github.io](https://cam-browser.github.io/)
+**Website:** [cam-browser.github.io](https://cam-browser.github.io/?ref=github-readme)
 
 ### [⬇ Download Cam.dmg](https://github.com/cam-browser/cam-browser/releases/latest/download/Cam.dmg)
 
@@ -114,7 +114,7 @@ Same 10 websites in Cam, Chrome and Arc on a MacBook Air M2 (8 GB). Shorter bars
 Cam used **25% less memory than Chrome and 35% less than Arc**, sat at **4% CPU** after the pages
 loaded (Chrome 62%, Arc 30%), starts in **under half a second**, and the app is **3.8 MB**
 (Chrome 769 MB, Arc 893 MB). Memory, CPU and launch time were measured with Cam 0.1.0 and haven't been measured
-again for 0.2.0. Method, caveats and the raw numbers: [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
+again since. Method, caveats and the raw numbers: [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
 ## Install
 

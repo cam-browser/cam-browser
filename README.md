@@ -1,6 +1,6 @@
 # Cam
 
-**Spaces, folders, Split View and a command bar, in a native Liquid Glass browser for macOS. Its AI helper is free and runs on your Mac.**
+**A browser made of real glass. Native to macOS, with spaces, folders and Split View, and a free AI helper that runs on your Mac.**
 
 **Website:** [cam-browser.github.io](https://cam-browser.github.io/)
 
@@ -8,6 +8,8 @@
 
 3.8 MB · free and open source · macOS 26 or later on Apple silicon · [all releases](https://github.com/cam-browser/cam-browser/releases)
 · [first launch from the DMG needs one extra step](#install)
+
+![Cam on a Mac: the whole window is clear glass, so the desktop picture shows through the tabs and the start page](docs/start-page.png)
 
 ## Coming from Arc? You'll feel at home.
 
@@ -55,8 +57,6 @@ curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/instal
 [![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)](PRIVACY.md)
 
 "Cam" means *glass* in Turkish. [Moving from Arc](#coming-from-arc) · [All features](#features) · [Benchmarks](#benchmarks) · [Install help](#install) · [Let AI agents use it](#let-ai-agents-use-cam) · [Known gaps](#known-gaps) · [Website](https://cam-browser.github.io)
-
-![Cam's start page: a clear glass window over the desktop picture](docs/start-page.png)
 
 | The glass takes the page's colour | Tabs on the side or across the top |
 |---|---|

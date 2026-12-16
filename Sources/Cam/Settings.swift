@@ -96,6 +96,14 @@ struct GeneralSettings: View {
                 Text("Once a day Cam asks GitHub whether a newer version exists. Nothing about you is sent, and nothing is installed without you.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Passwords") {
+                Toggle("Offer to save passwords", isOn: Binding(get: { TabSettings.shared.offerToSavePasswords },
+                                                                set: { TabSettings.shared.offerToSavePasswords = $0 }))
+                Toggle("Offer to fill saved passwords", isOn: Binding(get: { TabSettings.shared.offerToFillPasswords },
+                                                                      set: { TabSettings.shared.offerToFillPasswords = $0 }))
+                Text("Turn both off if you use another password manager. Passwords already saved stay in Cam's vault; import or delete them from the slider button's panel or Settings → Import.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Privacy") {
                 Toggle("Block ads and trackers", isOn: $model.adBlockEnabled)
                 Toggle("Reject cookie banners", isOn: $model.cookieBannersEnabled)

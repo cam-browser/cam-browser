@@ -158,7 +158,7 @@ settings stay as they are.
 - **A first launch worth watching**: a sunrise that turns into glass, then a short animated tour that points at
   the real buttons. Esc skips it; Help → Take the Tour brings it back.
 - **The basics**: reopen a closed tab (⌘⇧T), history with search (⌘Y), print (⌘P), ⌘-click or middle-click
-  for a background tab, drag tabs to reorder, clear browsing data by time range, Web Inspector.
+  for a background tab, middle-click a tab to close it, drag tabs to reorder, clear browsing data by time range, Web Inspector.
 - **Start page**: your favorites and most visited sites on a glass card over your own wallpaper,
   with a search field and Ask Spark; choose what it shows and its background, or open new tabs on
   a blank page or a website of your choice.
@@ -168,7 +168,7 @@ settings stay as they are.
 - **Private tabs** (⌘⇧N): in-memory cookies and storage, nothing saved to history or sent to AI.
 - **Privacy shield**: blocks common ad and tracker hosts (WebKit content blocker), rejects cookie
   banners (never clicks "Accept"), strips tracking parameters from links, sends Global Privacy Control.
-- **Password vault**: AES-GCM encrypted, key in your Keychain, Touch ID (or your Mac password) to fill, fills only
+- **Password vault** (its save and fill offers can be turned off in Settings → General): AES-GCM encrypted, key in your Keychain, Touch ID (or your Mac password) to fill, fills only
   on the exact site over https. Import a CSV exported from Passwords/Safari, Chrome or Firefox.
 - **Safety basics**: "Not Secure" label on http pages, a warning page for invalid certificates, the
   address bar changes only when a new page is really shown, pop-ups only after a click, other apps

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import UserNotifications
 import WebKit
 
@@ -75,6 +76,48 @@ extension AppDelegate {
             NSApp.activate()
         }
     }
+}
+
+// MARK: - Middle click on a tab closes it
+
+/// SwiftUI has no middle-click gesture: each tab puts a plain, invisible view behind itself (so AppKit knows
+/// where it is, also while its list scrolls), and one monitor looks which of them was clicked.
+@MainActor
+enum MiddleClick {
+    private static var monitor: Any?
+    static let areas = NSHashTable<AreaView>.weakObjects()
+
+    final class AreaView: NSView {
+        weak var tab: Tab?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }      // clicks go to the tab itself
+    }
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { e in
+            guard e.buttonNumber == 2, let model = BrowserModel.current, let window = e.window,
+                  window === WindowConfigurator.lights.window, window.attachedSheet == nil,
+                  let tab = areas.allObjects.first(where: {
+                      // Its own bounds, cut to what the list shows: views don't clip, so visibleRect alone is the whole strip.
+                      $0.window === window && $0.bounds.intersection($0.visibleRect).contains($0.convert(e.locationInWindow, from: nil))
+                  })?.tab, model.tabs.contains(where: { $0.id == tab.id }) else { return e }
+            model.close(tab)
+            return nil
+        }
+    }
+}
+
+struct MiddleClickArea: NSViewRepresentable {
+    let tab: Tab
+
+    func makeNSView(context: Context) -> MiddleClick.AreaView {
+        let v = MiddleClick.AreaView()
+        v.tab = tab
+        MiddleClick.areas.add(v)
+        return v
+    }
+
+    func updateNSView(_ v: MiddleClick.AreaView, context: Context) { v.tab = tab }
 }
 
 // MARK: - Right-click menu

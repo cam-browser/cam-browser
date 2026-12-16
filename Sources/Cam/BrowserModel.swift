@@ -156,12 +156,26 @@ final class Tab: Identifiable {
         if loadSaved, let url { webView.load(URLRequest(url: url)) }
     }
 
+    /// The page is done for good (closed, or asleep): end its sound, its full-screen and pop-out video, and the
+    /// page itself. Dropping the web view isn't enough: a popped-out video, or anything still holding the view
+    /// for a moment, would keep playing with no tab left to stop it from.
+    func retire() {
+        observations = []
+        let w = webView
+        w.navigationDelegate = nil
+        w.uiDelegate = nil
+        w.stopLoading()
+        w.pauseAllMediaPlayback {}
+        w.closeAllMediaPresentations {}
+        w.setAllMediaPlaybackSuspended(true) {}
+        w.load(URLRequest(url: URL(string: "about:blank")!))
+        w.removeFromSuperview()
+    }
+
     /// Frees the page's memory, keeping only address and title.
     func sleep() {
         guard !isAsleep, url != nil else { return }
-        observations = []
-        webView.stopLoading()
-        webView.removeFromSuperview()
+        retire()
         let fresh = Self.makeWebView(configuration)
         fresh.uiDelegate = uiDelegate
         fresh.navigationDelegate = navigationDelegate
@@ -407,12 +421,12 @@ final class BrowserModel {
         ucc.addUserScript(NotificationBridge.userScript())   // site notifications (with saved answers)
         ucc.addUserScript(Privacy.signalsScript)             // GPC / DNT on every page
         ucc.addUserScript(Media.userScript)                  // 🔊 indicator, mute, speed, PiP
-        if cookieBannersEnabled { ucc.addUserScript(CookieBanners.userScript) }
+        if cookieBannersEnabled { ucc.addUserScript(CookieBanners.earlyScript); ucc.addUserScript(CookieBanners.userScript) }
         if darkPagesActive {
             ucc.addUserScript(WKUserScript(source: GlassColor.forceDarkJS(true),
                                            injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
-        if adBlockEnabled { ucc.addUserScript(AdBlock.youtubeScript) }
+        if adBlockEnabled { ucc.addUserScript(AdBlock.youtubeScript); ucc.addUserScript(AdBlock.gapsScript) }
         if let hidden = HiddenElements.shared.userScript { ucc.addUserScript(hidden) }      // elements you hid
     }
 
@@ -627,7 +641,7 @@ final class BrowserModel {
 
     /// Saved logins for the selected page (only while a login form is visible).
     var loginMatches: [LoginEntry] {
-        guard let tab = selected, tab.loginFormPresent else { return [] }
+        guard TabSettings.shared.offerToFillPasswords, let tab = selected, tab.loginFormPresent else { return [] }
         _ = Vault.shared.count
         return Vault.shared.matches(for: tab.url)
     }
@@ -882,7 +896,6 @@ final class BrowserModel {
 
     func close(_ tab: Tab) {
         guard let i = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-        tab.webView.stopLoading()
         endSplit(containing: tab)
         let wasSelected = selectedID == tab.id
         let order = orderedTabs(in: tab.spaceID)
@@ -902,6 +915,8 @@ final class BrowserModel {
         }
         rememberClosed(tab, at: i)
         if !tab.noExtensions { ExtensionManager.shared.tabClosed(tab) }
+        NowPlaying.shared.ended(tab)
+        tab.retire()
         Motion.run(Motion.snappy) { tabs.remove(at: i) }
         updateDockBadge()
         guard wasSelected || selected == nil else { return }

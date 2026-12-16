@@ -22,7 +22,7 @@ struct CamApp: App {
         BrowserModel.current = model
         if model.agentControlEnabled { ControlServer.shared.start(model: model) }
         let m = model
-        DispatchQueue.main.async { ExtensionManager.shared.start(model: m); BrowserModel.applyAppearance() }
+        DispatchQueue.main.async { ExtensionManager.shared.start(model: m); BrowserModel.applyAppearance(); MiddleClick.install() }
         #if DEBUG
         DispatchQueue.main.async { ElementExport.runIfAsked(model: m) }
         #endif

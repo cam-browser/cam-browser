@@ -28,6 +28,17 @@ For people coming from Arc: spaces, pinned tabs and folders, a command bar, Spli
 - **Light or dark**: Settings → General → Appearance, or type "dark" in the command bar.
 - **The settings balloon** (the slider button) is always readable now: it is filled with the glass's colour instead
   of being see-through.
+- **From your feedback**:
+  - Middle-click a tab to close it, in the sidebar and in the top strip.
+  - Settings → General → Passwords: turn off "Offer to save passwords" and "Offer to fill saved passwords".
+    The save question also has a "Never offer to save passwords" link.
+  - Cookie banners of the common consent platforms no longer flash before Cam rejects them. A wall that only lets
+    you accept or pay is shown after a moment, for you to answer.
+  - The empty space a blocked ad leaves is closed up (boxes with any text, picture or control are never touched).
+  - YouTube: ad boxes are hidden before they are drawn, with the space around them, and video ads no longer get
+    stuck. They still take a few silent seconds: YouTube sends them from its own servers.
+- **Closing a tab ends its sound and its popped-out video** for certain.
+- With tabs on top, the tab you're on is scrolled into view.
 - **Tour**: three new cards (spaces, the command bar, two pages side by side).
 - **Agents**: `/tabs` says which space a tab is in and whether it is pinned; `/click` accepts `"modifiers"`
   (`shift`, `alt`, `cmd`).

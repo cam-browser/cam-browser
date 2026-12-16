@@ -103,7 +103,7 @@ extension BrowserModel {
 
     func closePeek() {
         guard let p = peek else { return }
-        p.webView.stopLoading()
+        p.retire()
         peekSummary = ""
         Motion.run(Motion.smooth) { peek = nil }
         PeekKeys.shared.stop()

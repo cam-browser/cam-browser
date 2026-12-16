@@ -243,6 +243,7 @@ struct ContentView: View {
                 }
                 .frame(height: 34)
                 if !model.bookmarks.items.isEmpty { FavoritesBar(model: model) }
+                ScrollViewReader { strip in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         let pinned = model.pinnedTabs(in: model.spaceID)
@@ -277,6 +278,12 @@ struct ContentView: View {
                     .padding(.vertical, 2)
                 }
                 .frame(height: 32)
+                // More tabs than fit: the one you're on is always in view.
+                .onAppear { strip.scrollTo(model.selectedID, anchor: .center) }
+                .onChange(of: model.selectedID) { _, id in
+                    DispatchQueue.main.async { withAnimation(Motion.snappy) { strip.scrollTo(id, anchor: .center) } }
+                }
+                }
             }
         }
     }
@@ -809,8 +816,15 @@ struct LoginStrip: View {
                         .buttonStyle(.glassProminent)
                     Button("Not Now") { tab.pendingSave = nil }
                         .buttonStyle(.glass)
+
                 }
                 .controlSize(.small)
+                Button("Never offer to save passwords") {
+                    tab.pendingSave = nil
+                    TabSettings.shared.offerToSavePasswords = false
+                    model.showToast(L("Off. Settings → General → Passwords turns it back on."), seconds: 4)
+                }
+                .buttonStyle(.pressable).font(.system(size: 10.5)).foregroundStyle(.secondary)
             } else {
                 ForEach(model.loginMatches.prefix(3)) { entry in
                     Button { Task { await model.fill(entry) } } label: {

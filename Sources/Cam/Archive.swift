@@ -69,8 +69,8 @@ extension BrowserModel {
         })
         let ids = Set(old.map(\.id))
         for t in old {
-            t.webView.stopLoading()
             if !t.noExtensions { ExtensionManager.shared.tabClosed(t) }
+            t.retire()
         }
         Motion.run(Motion.snappy) { tabs.removeAll { ids.contains($0.id) } }
         updateDockBadge()

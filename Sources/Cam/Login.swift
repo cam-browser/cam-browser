@@ -129,6 +129,7 @@ final class LoginMessageHandler: NSObject, WKScriptMessageHandler {
             case "user":
                 if let u = body["username"] as? String, !u.isEmpty { tab.lastUsername = u }
             case "submit":
+                guard TabSettings.shared.offerToSavePasswords else { return }
                 guard let pw = body["password"] as? String, !pw.isEmpty else { return }
                 var user = (body["username"] as? String) ?? ""
                 if user.isEmpty { user = tab.lastUsername ?? "" }

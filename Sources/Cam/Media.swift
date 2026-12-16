@@ -188,6 +188,14 @@ final class NowPlaying {
         }
     }
 
+    /// The tab is gone: Control Center must not offer to play it.
+    func ended(_ tab: Tab) {
+        guard self.tab === tab else { return }
+        self.tab = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+    }
+
     private func installCommands() {
         guard !commandsInstalled else { return }
         commandsInstalled = true

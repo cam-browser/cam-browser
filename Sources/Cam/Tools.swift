@@ -16,6 +16,14 @@ final class TabSettings {
     var autoPiP = UserDefaults.standard.object(forKey: "autoPiP") as? Bool ?? true {
         didSet { UserDefaults.standard.set(autoPiP, forKey: "autoPiP") }
     }
+    /// "Save password?" after you sign in somewhere.
+    var offerToSavePasswords = UserDefaults.standard.object(forKey: "offerToSavePasswords") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(offerToSavePasswords, forKey: "offerToSavePasswords") }
+    }
+    /// "Fill with Touch ID" on a sign-in page you have a password for.
+    var offerToFillPasswords = UserDefaults.standard.object(forKey: "offerToFillPasswords") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(offerToFillPasswords, forKey: "offerToFillPasswords") }
+    }
     /// "", "light" or "dark".
     var appearance = UserDefaults.standard.string(forKey: "appearance") ?? "" {
         didSet { UserDefaults.standard.set(appearance, forKey: "appearance"); BrowserModel.applyAppearance() }

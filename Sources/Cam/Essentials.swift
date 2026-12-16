@@ -348,6 +348,7 @@ struct TabActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .background(MiddleClickArea(tab: tab))
             .contextMenu {
                 if let model = BrowserModel.current {
                     Button("Reload") { tab.webView.reload() }.disabled(tab.url == nil || tab.isAsleep)

@@ -229,9 +229,10 @@ extension BrowserModel {
         if spaceID == id { switchSpace(to: spaces[i == 0 ? 1 : i - 1].id) }
         let gone = tabs(in: id)
         for t in gone {
-            t.webView.stopLoading()
             endSplit(containing: t)
             if !t.noExtensions { ExtensionManager.shared.tabClosed(t) }
+            NowPlaying.shared.ended(t)
+            t.retire()
         }
         let wasIsolated = spaces[i].isolated
         Motion.run(Motion.smooth) {
@@ -281,7 +282,6 @@ extension BrowserModel {
 
     /// The same tab in another data store: its page reloads there (asleep until you look at it).
     private func replacement(for old: Tab, space: UUID, isolated: Bool) -> Tab {
-        old.webView.stopLoading()
         endSplit(containing: old)
         if !old.noExtensions { ExtensionManager.shared.tabClosed(old) }
         let new = Tab(configuration: configuration(forSpace: space), restoring: old.url ?? old.pinnedURL,
@@ -294,6 +294,8 @@ extension BrowserModel {
         wire(new)
         if !new.noExtensions { ExtensionManager.shared.tabOpened(new) }
         if lastSelectedInSpace[old.spaceID] == old.id { lastSelectedInSpace[old.spaceID] = nil }
+        NowPlaying.shared.ended(old)
+        old.retire()
         return new
     }
 

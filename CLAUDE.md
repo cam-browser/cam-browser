@@ -123,6 +123,15 @@ Other: `Sources/CamMCP/main.swift` (the `cam-mcp` stdio MCP server, Swift, shipp
 - Tabs of sites allowed to notify are never put to sleep. Notifications only while the tab is open.
 - Camera/mic also trigger macOS's own permission prompt (usage strings in `build.sh`).
 
+## Ads, banners, closing tabs: how they work (0.2.0)
+
+- `CookieBanners.earlyScript` makes known banners' boxes invisible at document start (opacity, not `display`: their
+  buttons must stay clickable); the style is removed once the banner is dealt with, or after 3 s if nothing can be rejected.
+- `AdBlock.gapsJS` closes empty ad boxes; `youtubeJS` seeks an ad only within `video.buffered` (seeking past it
+  stalls the player about 10 s). Bump `AdBlock.identifier` when the rules change.
+- A tab that goes away must go through `Tab.retire()` (ends media, pop-out video and the page), not just leave `tabs`.
+- `MiddleClick`: an `AreaView` behind each tab; `visibleRect` alone is the whole strip, intersect it with `bounds`.
+
 ## Safety rules (keep them)
 
 - The vault is **never** reachable from the control port/MCP: no route touches it, and once the vault

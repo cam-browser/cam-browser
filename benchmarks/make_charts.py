@@ -33,7 +33,7 @@ for i, (key, title, unit, fmt) in enumerate(METRICS):
         out.append(f'<text x="{cx+10}" y="{y+18}" font-size="15" fill="{INK}" font-weight="{700 if b=="Cam" else 400}">{b}</text>')
         out.append(f'<rect x="{bx}" y="{y}" width="{w:.1f}" height="{bh}" rx="4" fill="{col}"><title>{b}: {fmt(v)}</title></rect>')
         out.append(f'<text x="{bx+w+8:.1f}" y="{y+18}" font-size="15" fill="{INK}" font-weight="{700 if b=="Cam" else 400}">{fmt(v)}</text>')
-out.append(f'<text x="{PAD+10}" y="{H-22}" font-size="13" fill="{INK2}">Measured {R["_meta"]["date"]} with benchmarks/run_bench.py . One short run each; method and caveats in benchmarks/RESULTS.md.</text>')
+out.append(f'<text x="{PAD+10}" y="{H-22}" font-size="13" fill="{INK2}">Measured {R["_meta"]["date"]} with benchmarks/run_bench.py . One short run each, Cam 0.1.0 (app size: 0.2.1). Method and caveats: benchmarks/RESULTS.md.</text>')
 out.append('</svg>')
 open(os.path.join(HERE, "summary.svg"), "w").write("\n".join(out))
 print("ok")

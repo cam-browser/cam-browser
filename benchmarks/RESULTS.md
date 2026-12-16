@@ -11,8 +11,11 @@ Lower is better in every row.
 | CPU time to open and load the 10 tabs | 53 s | 57 s | **51 s** | 62 s |
 | Processes with 10 tabs | **17** | 55 | 42 | 35 |
 | CPU wake-ups per second (idle) | 147 | 307 | **142** | 142 |
-| App size on disk | **3.4 MB** | 769 MB | 893 MB | (part of macOS) |
+| App size on disk | **3.8 MB** | 769 MB | 893 MB | (part of macOS) |
 | Launch time (window on screen) | **0.45 s** | 1.16 s | 3.04 s | – |
+
+Cam's app size was measured again with Cam 0.2.1 on 2026-12-16 (it was 3.4 MB in 0.1.0). Memory, CPU, processes, wake-ups
+and launch time are from Cam 0.1.0.
 
 ## Method
 
@@ -28,7 +31,7 @@ Lower is better in every row.
   with `proc_pid_rusage` (`procstat.swift`). Memory = physical footprint, the number Activity
   Monitor shows; median of 3 samples. CPU and wake-ups are measured over the next 20 s.
 - Launch time: `waitwin.swift` times `open` until the first window is on screen (median of warm
-  launches). App size: `du` of the `.app` bundle.
+  launches). App size: `du -sh` of the `.app` bundle (for Cam 0.2.1, the one in the release DMG).
 
 ## Caveats (read these before quoting the numbers)
 

@@ -15,6 +15,10 @@
 
 New in **0.2**: the things you'd miss most from Arc, and one step that brings yours over.
 
+[![Cam's clear glass window over a colourful desktop, with a play button. Click to watch the film.](docs/video.webp)](https://cam-browser.github.io/#video)
+
+▶ [Watch the film](https://cam-browser.github.io/#video) (a minute and a half, with sound)
+
 ![A space called Lisbon trip in Cam: pinned tabs, a Places folder with three sites, a closed Food folder, and the glass in the space's own blue](docs/spaces.webp)
 
 | | |
@@ -37,9 +41,9 @@ New in **0.2**: the things you'd miss most from Arc, and one step that brings yo
 
 Same 10 tabs on a MacBook Air M2: **25% less memory than Chrome, 35% less than Arc**, 4% CPU once loaded. [Method and caveats](benchmarks/RESULTS.md) (one run).
 
-[![Cam in motion: the window takes each page's colour and turns from frosted to fully clear. Click to watch the 2-minute video.](docs/demo.gif)](https://github.com/cam-browser/cam-browser/releases/download/v0.1.1/cam-video2.mp4)
+[![Cam in motion: the window takes each page's colour and turns from frosted to fully clear. Click to watch the first video, from 0.1.](docs/demo.gif)](https://github.com/cam-browser/cam-browser/releases/download/v0.1.1/cam-video2.mp4)
 
-▶ [Watch the 2-minute video](https://github.com/cam-browser/cam-browser/releases/download/v0.1.1/cam-video2.mp4)
+▶ [Watch the first video, from 0.1](https://github.com/cam-browser/cam-browser/releases/download/v0.1.1/cam-video2.mp4)
 
 Or install it with one command in Terminal:
 

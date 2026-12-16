@@ -9,7 +9,7 @@
 3.4 MB · free and open source · macOS 26 or later on Apple silicon · [all releases](https://github.com/cam-browser/cam-browser/releases)
 · [first launch from the DMG needs one extra step](#install)
 
-**Coming from Arc?** You'll feel at home. Tabs live in a sidebar, ⌘S hides it, and one step brings your Arc sidebar, bookmarks, history and extensions with you. [How to move over](#coming-from-arc)
+**Coming from Arc?** You'll feel at home. Tabs live in a sidebar, ⌘S hides it, and Cam can bring over your Arc sidebar, bookmarks, history and extensions. [How to move over](#coming-from-arc)
 
 Same 10 tabs on a MacBook Air M2: **25% less memory than Chrome, 35% less than Arc**, 4% CPU once loaded. [Method and caveats](benchmarks/RESULTS.md) (one run).
 
@@ -50,7 +50,7 @@ Cam is built for people who like how Arc feels: tabs down the side, a calm windo
    - your **bookmarks** and **history**.
 3. Open **Settings → Extensions → Import from Chrome, Helium, Arc, Brave or Edge…** to bring the extensions you use.
    Cam shows what each one can access before adding it. Most work; ones that need Chrome-only features may not.
-4. Passwords: export them as a CSV file from Arc's password settings, then **Settings → Import** in Cam.
+4. Passwords: if you have them as a CSV file (for example from Chrome, Firefox or Apple Passwords), use **Settings → Import** in Cam.
 
 What will feel the same: tabs in a resizable sidebar, ⌘T, ⌘L, ⌘S to hide the sidebar (move the pointer to the
 left edge to peek at it), full screen that keeps the page in front, and tabs across the top if you prefer (⌥⌘T).
@@ -58,6 +58,8 @@ left edge to peek at it), full screen that keeps the page in front, and tabs acr
 What isn't here yet: Spaces, split view and more than one window. Cam uses Apple's WebKit, not Chromium.
 
 You can import again at any time from **Settings → Import**.
+
+More detail: [Coming from Arc, on the website](https://cam-browser.github.io/arc-alternative/)
 
 ## Benchmarks
 

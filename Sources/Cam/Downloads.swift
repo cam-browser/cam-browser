@@ -182,7 +182,9 @@ final class NavigationHandler: NSObject, WKNavigationDelegate, WKDownloadDelegat
                 item.progress = 1
                 item.observation = nil
                 // Gatekeeper must check downloaded apps/scripts: mark the file as downloaded from the web.
-                if let dest = item.destination { Self.quarantine(dest, from: item.source) }
+                if let dest = item.destination, !Self.quarantine(dest, from: item.source) {
+                    BrowserModel.current?.showToast(L("macOS couldn't mark \(dest.lastPathComponent) as a web download, so it won't be checked when opened."))
+                }
                 // Bounce the Downloads stack in the Dock, like Safari.
                 if let dest = item.destination {
                     DistributedNotificationCenter.default().post(
@@ -201,14 +203,15 @@ final class NavigationHandler: NSObject, WKNavigationDelegate, WKDownloadDelegat
         }
     }
 
-    static func quarantine(_ file: URL, from source: URL?) {
+    @discardableResult
+    static func quarantine(_ file: URL, from source: URL?) -> Bool {
         var props: [String: Any] = [kLSQuarantineAgentNameKey as String: "Cam",
                                     kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload as String]
         if let source, ["http", "https"].contains(source.scheme ?? "") { props[kLSQuarantineDataURLKey as String] = source }
         var url = file
         var values = URLResourceValues()
         values.quarantineProperties = props
-        try? url.setResourceValues(values)
+        do { try url.setResourceValues(values); return true } catch { return false }
     }
 
     /// "file.pdf" → "file (1).pdf" if taken.

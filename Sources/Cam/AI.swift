@@ -217,9 +217,10 @@ final class AISettings {
     func setKey(_ value: String, for account: String) {
         let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
         Keychain.delete(service: Self.keyService, account: account)
-        if !v.isEmpty { Keychain.set(v, service: Self.keyService, account: account) }
-        keyCache[account] = v.isEmpty ? nil : v
-        let has = !v.isEmpty
+        let saved = !v.isEmpty && Keychain.set(v, service: Self.keyService, account: account)
+        if !v.isEmpty, !saved { BrowserModel.current?.showToast(L("Cam couldn't save that key in your Keychain.")) }
+        keyCache[account] = saved ? v : nil
+        let has = saved
         if account == "anthropic" { hasAnthropicKey = has; d.set(has, forKey: "ai.anthropic.hasKey") }
         if account == "openai" { hasOpenAIKey = has; d.set(has, forKey: "ai.openai.hasKey") }
     }
@@ -233,6 +234,14 @@ final class AISettings {
     }
 }
 
+/// A yes/no shared between two queues.
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.lock(); value = true; lock.unlock() }
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+}
+
 enum Keychain {
     static func get(service: String, account: String) -> String? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
@@ -242,11 +251,12 @@ enum Keychain {
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
-    static func set(_ value: String, service: String, account: String) {
+    @discardableResult
+    static func set(_ value: String, service: String, account: String) -> Bool {
         let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                   kSecAttrAccount as String: account, kSecAttrLabel as String: "\(service) (\(account))",
                                   kSecValueData as String: Data(value.utf8)]
-        SecItemAdd(add as CFDictionary, nil)
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
     static func delete(service: String, account: String) {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
@@ -498,7 +508,8 @@ struct ClaudeCLIProvider: AIProvider {
     func complete(_ r: AIRequest) async throws -> String {
         // `claude -p` denies tools unless they are pre-approved: --allowedTools must match --tools.
         var tools: [String] = []
-        if r.webSearch { tools += ["WebSearch", "WebFetch"] }
+        // Search only. WebFetch could be talked into sending clip text to an address a page names.
+        if r.webSearch { tools.append("WebSearch") }
         if r.filesDir != nil { tools.append("Read") }
         let list = tools.joined(separator: ",")
         var args = ["-p", "--tools", list]
@@ -526,9 +537,9 @@ struct ClaudeCLIProvider: AIProvider {
                 p.standardError = errPipe
                 do { try p.run() } catch { cont.resume(throwing: AIError.cliNotFound); return }
 
-                var timedOut = false
+                let timedOut = Flag()
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                    if p.isRunning { timedOut = true; p.terminate() }
+                    if p.isRunning { timedOut.set(); p.terminate() }
                 }
                 DispatchQueue.global().async {
                     inPipe.fileHandleForWriting.write(Data(stdin.utf8))
@@ -543,7 +554,7 @@ struct ClaudeCLIProvider: AIProvider {
                 p.waitUntilExit()
 
                 let text = String(decoding: out, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                if timedOut { cont.resume(throwing: AIError.timeout) }
+                if timedOut.isSet { cont.resume(throwing: AIError.timeout) }
                 else if p.terminationStatus == 0, !text.isEmpty { cont.resume(returning: text) }
                 else {
                     let err = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)

@@ -153,11 +153,13 @@ extension BrowserModel {
             let b64 = String(url.absoluteString[url.absoluteString.index(after: comma)...])
             return Data(base64Encoded: b64).flatMap { MagnetStore.storeImage($0, ext: "png") }
         }
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              let (data, resp) = try? await URLSession.shared.data(from: url), data.count < 15_000_000,
-              NSImage(data: data) != nil else { return nil }
-        let ext = (resp.mimeType?.split(separator: "/").last).map(String.init) ?? url.pathExtension
-        return MagnetStore.storeImage(data, ext: ext == "jpeg" ? "jpg" : ext)
+        // A page chooses this address: never let it point Cam at this Mac or the local network.
+        guard await Task.detached(operation: { PublicWeb.allows(url) }).value,
+              let (data, resp) = try? await URLSession.shared.data(from: url, delegate: PublicWebRedirects()),
+              data.count < 15_000_000, NSImage(data: data) != nil else { return nil }
+        let named = ((resp.mimeType?.split(separator: "/").last).map(String.init) ?? url.pathExtension).lowercased()
+        let ext = named == "jpeg" ? "jpg" : named
+        return MagnetStore.storeImage(data, ext: PublicWeb.imageTypes.contains(ext) ? ext : "png")
     }
 
     // MARK: merge & research (Spark)
@@ -361,5 +363,52 @@ enum MagnetExport {
         if panel.runModal() == .OK, let url = panel.url {
             try? md.write(to: url, atomically: true, encoding: .utf8)
         }
+    }
+}
+
+/// Addresses Cam may fetch on a page's say-so: http(s) hosts that resolve only to public addresses.
+enum PublicWeb {
+    static let imageTypes: Set<String> = ["png", "jpg", "gif", "webp", "heic", "heif", "tiff", "bmp", "avif"]
+
+    static func allows(_ url: URL) -> Bool {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host?.lowercased(), !host.isEmpty,
+              host != "localhost", !host.hasSuffix(".localhost"), !host.hasSuffix(".local"), !host.hasSuffix(".internal") else { return false }
+        var hints = addrinfo()
+        hints.ai_socktype = SOCK_STREAM
+        var found: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &found) == 0, found != nil else { return false }
+        defer { freeaddrinfo(found) }
+        var next = found
+        while let a = next {
+            switch a.pointee.ai_family {
+            case AF_INET:
+                let v = a.pointee.ai_addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+                if isPrivate(UInt8(v >> 24), UInt8(v >> 16 & 255)) { return false }
+            case AF_INET6:
+                let b = a.pointee.ai_addr.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) } }
+                let mapped = b[0..<10].allSatisfy { $0 == 0 } && b[10] == 0xff && b[11] == 0xff      // ::ffff:a.b.c.d
+                if mapped { if isPrivate(b[12], b[13]) { return false } }
+                else if b[0..<15].allSatisfy({ $0 == 0 }) || b[0] & 0xfe == 0xfc || (b[0] == 0xfe && b[1] & 0xc0 == 0x80) { return false }   // ::, ::1, fc00::/7, fe80::/10
+            default:
+                return false
+            }
+            next = a.pointee.ai_next
+        }
+        return true
+    }
+
+    /// Loopback, private, link-local, carrier NAT and multicast IPv4 ranges.
+    private static func isPrivate(_ a: UInt8, _ b: UInt8) -> Bool {
+        a == 0 || a == 10 || a == 127 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+            || (a == 169 && b == 254) || (a == 100 && (64...127).contains(b)) || a >= 224
+    }
+}
+
+/// A redirect is followed only to another public address.
+final class PublicWebRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        guard let url = request.url, PublicWeb.allows(url) else { return nil }
+        return request
     }
 }

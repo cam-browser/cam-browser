@@ -96,6 +96,8 @@ final class MediaHandler: NSObject, WKScriptMessageHandler {
                 tab.isPlayingAudio = body["audible"] as? Bool ?? false
                 tab.isMuted = body["muted"] as? Bool ?? false
                 let active = body["active"] as? Bool ?? false
+                // A private tab's title must not show up in Control Center or on the lock screen.
+                guard !tab.isPrivate else { return }
                 NowPlaying.shared.update(tab: tab, active: active,
                                          title: body["title"] as? String ?? tab.title,
                                          artist: body["artist"] as? String ?? "",
@@ -174,12 +176,14 @@ final class NowPlaying {
         guard !commandsInstalled else { return }
         commandsInstalled = true
         let c = MPRemoteCommandCenter.shared()
+        // Apple doesn't promise which thread calls this: hop to the main one.
         let toggle: (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus = { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let t = self?.tab, let model = BrowserModel.current else { return .noActionableNowPlayingItem }
-                model.togglePlayback(t)
-                return .success
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let t = self?.tab, let model = BrowserModel.current { model.togglePlayback(t) }
+                }
             }
+            return .success
         }
         c.togglePlayPauseCommand.addTarget(handler: toggle)
         c.playCommand.addTarget(handler: toggle)

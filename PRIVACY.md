@@ -62,8 +62,15 @@ Cam doesn't ask for your location, screen recording or accessibility.
 
 Extensions you add can read and change the pages they were allowed to access, like in any browser.
 Cam shows what each one asks for before adding it, never runs them in private tabs, and they can't
-reach Cam's password vault storage or the agent control port. What an extension sends elsewhere is
-up to that extension.
+reach Cam's password vault file or the agent control port. Once Cam fills a saved password into a page,
+an extension with access to that page can read it there, as in any browser: Cam tells you which
+extensions those are before the first fill on a site. What an extension sends elsewhere is up to that
+extension.
+
+## Private tabs and media
+
+What plays in a private tab is not shown in macOS's Now Playing (Control Center, lock screen), and the
+media keys don't control it.
 
 ## Imports
 

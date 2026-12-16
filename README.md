@@ -169,7 +169,10 @@ talk to a desktop app or use Chrome-only features may not, and there's no Chrome
 independent security audit and no automatic updates. It isn't signed or notarized by Apple, so the
 first launch needs the steps above, and it isn't on Homebrew yet. Safari import of bookmarks and
 history needs Full Disk Access (or import an exported HTML file instead). The vault doesn't use Apple
-Passwords/iCloud Keychain directly; you import a CSV. These are on the roadmap.
+Passwords/iCloud Keychain directly; you import a CSV. The vault's key sits in your login Keychain and Touch ID
+is asked by Cam itself: tying the key to Touch ID inside the Keychain needs an Apple Developer ID signature,
+which Cam doesn't have yet. Release files are built on the maintainer's Mac, not yet by a public build
+service. These are on the roadmap.
 
 ## Privacy
 

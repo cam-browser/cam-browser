@@ -306,11 +306,22 @@ final class BrowserModel {
         didSet { UserDefaults.standard.set(sidebarInFullScreen, forKey: "sidebarInFullScreen") }
     }
     var sidebarShown: Bool { isFullScreen ? sidebarInFullScreen : sidebarInWindow }
+    /// Horizontal tabs in full screen: the top bars stay put unless you hide them (same command as the sidebar).
+    var topBarsInFullScreen: Bool = UserDefaults.standard.object(forKey: "topBarsInFullScreen") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(topBarsInFullScreen, forKey: "topBarsInFullScreen") }
+    }
     /// Hidden sidebar temporarily slid in (mouse at the left edge, ⌘L, ⌘T).
     var sidebarPeek = false { didSet { if sidebarPeek && !oldValue { Haptic.tick() } } }
     var hapticsEnabled: Bool = Haptic.enabled { didSet { Haptic.enabled = hapticsEnabled } }
 
     func toggleSidebar() {
+        if tabLayout == .horizontal {
+            guard isFullScreen else { return }
+            topBarsInFullScreen.toggle()
+            topPeek = false
+            Haptic.step()
+            return
+        }
         if isFullScreen { sidebarInFullScreen.toggle() } else { sidebarInWindow.toggle() }
         Haptic.step()
         sidebarPeek = false
@@ -577,6 +588,7 @@ final class BrowserModel {
             return
         }
         guard !tab.webView.isLoading else { return }
+        guard tab.isPrivate || Vault.confirmExtensions(ExtensionManager.shared.namesWithAccess(to: tab.webView.url), site: site ?? "") else { return }
         guard await Vault.shared.authenticate(reason: L("Fill the saved password for \(entry.host)")) else { return }
         guard !tab.webView.isLoading, !tab.agentScriptedSinceNav,
               let s = Vault.eligible(tab.webView.url), Vault.site(entry.host) == s else { return }

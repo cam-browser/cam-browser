@@ -177,10 +177,16 @@ final class ExtensionManager: NSObject {
         let perms = ext.requestedPermissions.map(\.rawValue).sorted()
         if !perms.isEmpty { lines.append(L("Use: \(perms.joined(separator: ", "))")) }
         a.informativeText = (lines.isEmpty ? L("It doesn't ask for special access.") : "• " + lines.joined(separator: "\n• "))
-            + "\n\n" + L("It won't run in private tabs and can't reach Cam's password vault. Only add extensions you trust.")
+            + "\n\n" + L("It won't run in private tabs. On the sites it can access it can read the page, including a password Cam fills in. Only add extensions you trust.")
         a.addButton(withTitle: L("Add Extension"))
         a.addButton(withTitle: L("Cancel"))
         return a.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Enabled extensions that may run on this page: they could read what the vault fills in there.
+    func namesWithAccess(to url: URL?) -> [String] {
+        guard let url else { return [] }
+        return items.filter { $0.enabled && contexts[$0.id]?.hasAccess(to: url) == true }.map(\.name).sorted()
     }
 
     func setEnabled(_ item: InstalledExtension, _ on: Bool) {
@@ -192,7 +198,8 @@ final class ExtensionManager: NSObject {
 
     func remove(_ item: InstalledExtension) {
         unload(item.id)
-        if item.kind == .folder, item.path.hasPrefix(Self.dir.path) { try? FileManager.default.removeItem(atPath: item.path) }
+        let own = Self.dir.standardizedFileURL.path + "/", path = URL(fileURLWithPath: item.path).standardizedFileURL.path
+        if item.kind == .folder, path.hasPrefix(own) { try? FileManager.default.removeItem(atPath: path) }
         items.removeAll { $0.id == item.id }
         save()
     }

@@ -204,7 +204,7 @@ func handle(_ msg: [String: Any]) throws -> [String: Any]? {
         sayHello()
         return ["protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
                 "capabilities": ["tools": [:]],
-                "serverInfo": ["name": "cam-browser", "version": "0.1.1"],
+                "serverInfo": ["name": "cam-browser", "version": "0.1.2"],
                 "instructions": instructions]
     case "tools/list":
         return ["tools": tools.map { ["name": $0.name, "description": $0.description, "inputSchema": $0.schema] }]

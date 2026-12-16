@@ -104,7 +104,31 @@ final class Vault {
             count = entries.count
         } catch {
             lastError = error.localizedDescription
+            BrowserModel.current?.showToast(L("Cam couldn't save the password vault: \(error.localizedDescription)"))
         }
+    }
+
+    // MARK: extensions
+
+    /// Extensions with access to a page can read a password once it is in the page. Ask before the first
+    /// fill on a site, and again when another extension gains access; the answer is remembered.
+    static func confirmExtensions(_ names: [String], site: String) -> Bool {
+        guard !names.isEmpty, !site.isEmpty else { return true }
+        let key = "vault.extensionsOK", stamp = names.joined(separator: "\n")
+        var ok = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        guard ok[site] != stamp else { return true }
+        let a = NSAlert()
+        a.messageText = L("Fill the password on \(site)?")
+        a.informativeText = (names.count == 1
+            ? L("The extension “\(names[0])” can read this page, so it could read the password once Cam fills it in.")
+            : L("These extensions can read this page, so they could read the password once Cam fills it in: \(names.joined(separator: ", "))."))
+            + " " + L("Cam asks once for each site.")
+        a.addButton(withTitle: L("Fill"))
+        a.addButton(withTitle: L("Cancel"))
+        guard a.runModal() == .alertFirstButtonReturn else { return false }
+        ok[site] = stamp
+        UserDefaults.standard.set(ok, forKey: key)
+        return true
     }
 
     // MARK: Touch ID

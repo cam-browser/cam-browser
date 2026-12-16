@@ -171,10 +171,12 @@ struct ContentView: View {
     /// Horizontal tabs: Safari-like top bar + tab strip, panels float over the page's right side.
     private var horizontalLayout: some View {
         let fs = model.isFullScreen
+        // Full screen keeps the bars where they are; hidden by choice, they slide down from the top edge.
+        let pinned = !fs || model.topBarsInFullScreen
         let barsVisible = !fs || model.topPeek
         return ZStack(alignment: .top) {
             VStack(spacing: 6) {
-                if !fs { topBars }
+                if pinned { topBars.padding(.horizontal, fs ? 10 : 0).padding(.top, fs ? 8 : 0) }
                 webArea
                     .overlay(alignment: .topLeading) {
                         if !model.suggester.rows.isEmpty {
@@ -187,8 +189,8 @@ struct ContentView: View {
             .padding(.top, fs ? 0 : 8)
             .padding([.leading, .trailing, .bottom], fs ? 0 : 10)
 
-            if fs {
-                // Full screen: the bars slide down when the pointer reaches the top edge.
+            if !pinned {
+                // Bars hidden in full screen: they slide down when the pointer reaches the top edge.
                 Color.clear.frame(height: 6).frame(maxWidth: .infinity).contentShape(Rectangle())
                     .onHover { if $0 { withAnimation(.spring(duration: 0.3)) { model.topPeek = true } } }
                 if barsVisible {

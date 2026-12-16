@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.2
+
+Fixes from an outside security review of 0.1.1.
+
+- **Private tabs**: what plays in a private tab no longer shows up in macOS's Now Playing.
+- **Password vault**: before the first fill on a site, Cam names the extensions that can read that page
+  (they could read the filled password there) and asks. The "add extension" text no longer says extensions
+  can't reach the vault without that caveat. A vault or key that can't be saved now says so.
+- **Spark with Claude Code**: research may search the web but no longer fetch arbitrary addresses, so a page
+  can't talk it into sending your clips somewhere.
+- **Magnet**: images are fetched only from the public web (never from this Mac or the local network), also
+  after redirects, and saved only as known image types.
+- **Full screen with tabs on top**: the address bar and tabs now stay visible in full screen, like the sidebar does.
+  View → Show/Hide Sidebar hides them again; they then slide down from the top edge.
+- **Smaller fixes**: a download that can't be marked for Gatekeeper says so; removing an extension only deletes
+  folders inside Cam's own folder; media keys can't crash Cam from a background thread; the `cam` helper
+  no longer shows the access token in the process list.
+
 ## 0.1.1
 
 - **Password vault**: "Fill with Touch ID" no longer stays on screen after you sign in. An ordinary e-mail box

@@ -72,6 +72,15 @@ extension.
 What plays in a private tab is not shown in macOS's Now Playing (Control Center, lock screen), and the
 media keys don't control it.
 
+## The website
+
+Cam's website (cam-browser.github.io) is separate from the app. It counts page views and presses of the
+download button with [GoatCounter](https://www.goatcounter.com), an open-source counter whose script is
+served from the site itself. It sets no cookies. It sends the page's address and title, the page you came
+from and your screen width, along with what every web request carries (browser type and IP address);
+GoatCounter says it does not store IP addresses. To switch it off in your browser, open
+`https://cam-browser.github.io/#toggle-goatcounter`. The app itself still sends nothing of this kind.
+
 ## Imports
 
 Importing bookmarks, history or a passwords CSV happens only when you click Import, reads the

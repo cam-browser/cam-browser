@@ -238,6 +238,7 @@ struct FavoriteButton: View {
             .padding(.horizontal, style == .chip ? 9 : 0)
             .frame(maxWidth: style == .tile ? .infinity : nil)
             .frame(height: style == .tile ? 38 : 26)
+            .hoverLight(style == .tile ? 11 : 14)
             .background(shape.fill(.primary.opacity(current ? 0.16 : 0.07)))
             .contentShape(shape)
         }

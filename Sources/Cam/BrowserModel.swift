@@ -461,12 +461,12 @@ final class BrowserModel {
     var tintSource: NSColor? { currentSpace?.color ?? (pageTintEnabled ? selected?.pageColor : nil) }
     /// The colour the glass is filled with (page background when enabled).
     var glassColor: NSColor {
-        GlassColor.base(page: tintSource, night: nightFactor, dark: systemDark)
+        GlassColor.base(page: tintSource, night: nightFactor, dark: systemDark, chosen: currentSpace?.color != nil)
     }
     /// A light wash of that colour on the glass itself, so even 0% opacity carries the hue.
     var glassTint: NSColor? {
         tintSource != nil || nightFactor > 0.01 || systemDark
-            ? glassColor.withAlphaComponent(0.35) : nil
+            ? glassColor.withAlphaComponent(systemDark && currentSpace?.color != nil ? 0.55 : 0.35) : nil
     }
     /// Dark page backgrounds get light sidebar text.
     var glassIsDark: Bool { GlassColor.luminance(glassColor) < 0.4 }

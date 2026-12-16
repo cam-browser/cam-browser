@@ -182,6 +182,7 @@ struct StartPageView: View {
             TextField("Search or enter address", text: $s.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 16))
+                .pointerStyle(.horizontalText)
                 .focused($searchFocused)
                 .onSubmit(go)
                 .onKeyPress(.downArrow) { s.suggester.move(1) ? .handled : .ignored }
@@ -204,6 +205,7 @@ struct StartPageView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 46)
+        .fieldClick(focused: searchFocused, trailing: AI.isConfigured ? 122 : 0) { searchFocused = true }
         .glassEffect(.regular.interactive(), in: Capsule())
     }
 
@@ -409,6 +411,7 @@ struct SiteTile: View {
                 }
                 .frame(width: 28, height: 28)
                 .frame(width: 56, height: 56)
+                .hoverLight(16)
                 .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 Text(title)
                     .font(.system(size: 11))

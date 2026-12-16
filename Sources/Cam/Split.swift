@@ -103,7 +103,16 @@ extension BrowserModel {
 
     func closePeek() {
         guard let p = peek else { return }
-        p.retire()
+        // Silent at once; the page itself goes after the card has faded (it would turn white on the way out).
+        // From here on it is nobody's tab: it can't open windows, ask for anything or reach the history.
+        p.onPageLoaded = nil
+        p.webView.uiDelegate = nil
+        p.webView.navigationDelegate = nil
+        p.webView.stopLoading()
+        p.webView.pauseAllMediaPlayback {}
+        p.webView.setAllMediaPlaybackSuspended(true) {}
+        NowPlaying.shared.ended(p)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { p.retire() }
         peekSummary = ""
         Motion.run(Motion.smooth) { peek = nil }
         PeekKeys.shared.stop()

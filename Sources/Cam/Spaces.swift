@@ -583,7 +583,7 @@ struct SpaceDock: View {
             ForEach(Array(spaces.enumerated()), id: \.element.id) { i, space in
                 let current = space.id == current
                 Button { model.switchSpace(to: space.id) } label: {
-                    SpaceDockIcon(space: space, current: current)
+                    SpaceDockIcon(space: space, current: current).hoverLight(8, on: current ? false : nil)
                 }
                 .buttonStyle(.pressable)
                 .help(i < 9 ? "\(space.name) (⌃\(i + 1))" : space.name)
@@ -593,7 +593,7 @@ struct SpaceDock: View {
             }
             Button { model.newSpace() } label: {
                 Image(systemName: "plus").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24).contentShape(Rectangle())
+                    .frame(width: 24, height: 24).contentShape(Rectangle()).hoverLight(8)
             }
             .buttonStyle(.pressable).help("New space")
             Spacer(minLength: 0)
@@ -647,7 +647,7 @@ struct FolderRow: View {
 
     var body: some View {
         Button { model.toggle(folder) } label: {
-            FolderLabel(folder: folder, count: count)
+            FolderLabel(folder: folder, count: count).hoverLight(10)
         }
         .buttonStyle(.pressable)
         .contextMenu {

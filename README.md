@@ -9,7 +9,7 @@
 3.8 MB · free and open source · macOS 26 or later on Apple silicon · [all releases](https://github.com/cam-browser/cam-browser/releases)
 · [first launch from the DMG needs one extra step](#install)
 
-![Cam on a Mac: the whole window is clear glass, so the desktop picture shows through the tabs and the start page](docs/start-page.png)
+![Cam: a browser made of real glass. A clear window over a colourful desktop, next to a list: spaces, folders, Split View, Peek, command bar, Tidy Tabs, on-device AI, Arc import. macOS, native Swift, 3.8 MB, open source.](docs/cam.webp)
 
 ## Coming from Arc? You'll feel at home.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- **Settings → AI**: deleting a Magnet template quit Cam. It now just deletes the template.
+
 ## 0.2.2
 
 - **Split View**: separating the two pages could leave the window blank until you switched tabs. The page now stays.

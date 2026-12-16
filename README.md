@@ -1,6 +1,6 @@
 # Cam
 
-**A native Liquid Glass browser for macOS, whose AI helper is free and runs on your Mac.**
+**Spaces, folders, Split View and a command bar, in a native Liquid Glass browser for macOS. Its AI helper is free and runs on your Mac.**
 
 **Website:** [cam-browser.github.io](https://cam-browser.github.io/)
 
@@ -9,7 +9,29 @@
 3.8 MB · free and open source · macOS 26 or later on Apple silicon · [all releases](https://github.com/cam-browser/cam-browser/releases)
 · [first launch from the DMG needs one extra step](#install)
 
-**Coming from Arc?** You'll feel at home: spaces, pinned tabs and folders, a command bar on ⌘T, split view and Peek. Cam brings over your Arc spaces, pinned tabs, folders, bookmarks, history and extensions. [How to move over](#coming-from-arc)
+## Coming from Arc? You'll feel at home.
+
+New in **0.2**: the things you'd miss most from Arc, and one step that brings yours over.
+
+![A space called Lisbon trip in Cam: pinned tabs, a Places folder with three sites, a closed Food folder, and the glass in the space's own blue](docs/spaces.webp)
+
+| | |
+|---|---|
+| **Spaces** | Work, home, a trip: each with its own tabs, its own glass colour and, if you like, its own logins. ⌃1 to ⌃9. |
+| **Pinned tabs and folders** | They stay in the sidebar. ⌘W sends a pinned tab back to its page instead of closing it. |
+| **Command bar** | ⌘T finds open tabs, pages, searches and commands in one field. |
+| **Split View** | ⌥-click a link to open it beside the page. |
+| **Peek** | ⇧-click a link to look at it over the page. Esc lets it go. |
+| **Tidy Tabs and the archive** | Open tabs sorted into folders on your Mac; tabs you stopped looking at put away, if you want. |
+| **Arc import** | Your spaces, pinned tabs, folders, bookmarks, history and extensions. [How to move over](#coming-from-arc) |
+
+| Split View | Peek | Command bar |
+|---|---|---|
+| ![Two pages side by side in one window](docs/split.webp) | ![A link opened over the page it came from](docs/peek.webp) | ![The command bar listing matching tabs from every space](docs/command-bar.webp) |
+
+<sub>Pages shown: Wikipedia, CC BY-SA.</sub>
+
+## Glass, small and private
 
 Same 10 tabs on a MacBook Air M2: **25% less memory than Chrome, 35% less than Arc**, 4% CPU once loaded. [Method and caveats](benchmarks/RESULTS.md) (one run).
 
@@ -24,7 +46,6 @@ curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/instal
 ```
 
 - **Real Liquid Glass.** The window takes the colour of the page. One slider goes from frosted to fully clear.
-- **Spaces, the Arc way.** A space for work, one for home: each with its own tabs, pinned sites, glass colour and, if you like, its own logins. ⌘T opens one bar for addresses, tabs and commands.
 - **AI on your Mac.** Spark answers questions about the page with Apple Intelligence: free, and nothing leaves your Mac. Claude, OpenAI or a local model work too.
 - **Private by default.** Common ads and trackers blocked, cookie banners rejected, links cleaned, no telemetry. Passwords open with Touch ID.
 - **Native and small.** Swift and WebKit, no Electron, no Chromium. Opens in under half a second and runs many of your Chrome extensions.
@@ -33,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/instal
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
 [![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)](PRIVACY.md)
 
-"Cam" means *glass* in Turkish. [Coming from Arc](#coming-from-arc) · [All features](#features) · [Benchmarks](#benchmarks) · [Install help](#install) · [Let AI agents use it](#let-ai-agents-use-cam) · [Known gaps](#known-gaps) · [Website](https://cam-browser.github.io)
+"Cam" means *glass* in Turkish. [Moving from Arc](#coming-from-arc) · [All features](#features) · [Benchmarks](#benchmarks) · [Install help](#install) · [Let AI agents use it](#let-ai-agents-use-cam) · [Known gaps](#known-gaps) · [Website](https://cam-browser.github.io)
 
 ![Cam's start page: a clear glass window over the desktop picture](docs/start-page.png)
 
@@ -41,7 +62,9 @@ curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/instal
 |---|---|
 | ![Sidebar layout, blue page](docs/sidebar.png) | ![Top bar layout, orange page](docs/topbar.png) |
 
-## Coming from Arc
+<a id="coming-from-arc"></a>
+
+## Moving from Arc, step by step
 
 Cam is built for people who like how Arc feels: tabs down the side, a calm window, the page in front.
 
@@ -135,8 +158,8 @@ settings stay as they are.
 
 ## Features
 
-- **Liquid Glass window** that takes the page's colour; opacity slider, night glass, darkens light
-  pages in Dark Mode.
+### Spaces, folders, Split View
+
 - **Spaces**: a set of tabs for each part of your day (⌃1 … ⌃9). Each space has a name, an icon, optionally its
   own glass colour and clarity, and optionally **its own logins** (a separate cookie store, so you can stay signed
   in to a second account). Drag a tab onto a space's icon to move it there.
@@ -150,6 +173,11 @@ settings stay as they are.
   opened over the page to glance at (⇧-click), with Spark's two-line summary if you ask for it.
 - **Tabs that tidy themselves** (off until you choose a time): tabs you haven't looked at go to the archive,
   where you can search them and bring them back. Never pinned tabs, private tabs or a tab that's playing.
+
+### The glass and the tabs
+
+- **Liquid Glass window** that takes the page's colour; opacity slider, night glass, darkens light
+  pages in Dark Mode.
 - **Tabs your way**: vertical sidebar (resizable) or horizontal top bar (⌥⌘T); session restore; idle
   tabs go to sleep; a tab memory panel shows which tab uses how much memory and CPU; unread badges;
   ⌃Tab goes back to the tab you were on before.
@@ -162,6 +190,9 @@ settings stay as they are.
 - **Start page**: your favorites and most visited sites on a glass card over your own wallpaper,
   with a search field and Ask Spark; choose what it shows and its background, or open new tabs on
   a blank page or a website of your choice.
+
+### Extensions, privacy and passwords
+
 - **Extensions**: bring the extensions you use in Chrome, Helium, Arc, Brave or Edge, or the Safari
   extensions that came with your Mac apps. They run on Apple's WebKit extension engine (the one Safari
   uses); Cam shows what each one can access before adding it.
@@ -173,6 +204,9 @@ settings stay as they are.
 - **Safety basics**: "Not Secure" label on http pages, a warning page for invalid certificates, the
   address bar changes only when a new page is really shown, pop-ups only after a click, other apps
   (Zoom, Mail…) open only after you confirm, downloads are quarantined so Gatekeeper checks them.
+
+### Spark, media and page tools
+
 - **Spark (AI)**:
   - **Ask** about the page (⌘J) or a selection (right-click).
   - **Magnet** (⌘⇧M): collect text, images and links from pages, then **Merge** them into a note with

@@ -38,8 +38,22 @@ final class NavigationHandler: NSObject, WKNavigationDelegate, WKDownloadDelegat
             decisionHandler(.cancel, preferences)
             let front = navigationAction.modifierFlags.contains(.shift)
             MainActor.assumeIsolated {
-                let opener = model?.tabs.first { $0.webView === webView }
-                model?.newTab(url: url, select: front, isPrivate: opener?.isPrivate ?? false)
+                let opener = model?.tab(for: webView)
+                model?.newTab(url: url, select: front, isPrivate: opener?.isPrivate ?? false, after: opener)
+            }
+            return
+        }
+        // ⇧-click: a Peek over the page. ⌥-click: beside the page, in Split View.
+        if navigationAction.navigationType == .linkActivated, navigationAction.targetFrame?.isMainFrame != false,
+           navigationAction.modifierFlags.intersection([.shift, .option, .command, .control]) == .shift
+            || navigationAction.modifierFlags.intersection([.shift, .option, .command, .control]) == .option,
+           let url = navigationAction.request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            decisionHandler(.cancel, preferences)
+            let peek = navigationAction.modifierFlags.contains(.shift)
+            MainActor.assumeIsolated {
+                guard let model, let opener = model.tab(for: webView) else { return }
+                if model.peek?.id == opener.id { opener.load(url); return }      // inside a Peek, links just open
+                if peek { model.openPeek(url, from: opener) } else { model.openInSplit(url, beside: opener) }
             }
             return
         }
@@ -77,7 +91,7 @@ final class NavigationHandler: NSObject, WKNavigationDelegate, WKDownloadDelegat
     /// A new page is on screen: the vault/agent locks of the previous page no longer apply.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         MainActor.assumeIsolated {
-            guard let tab = model?.tabs.first(where: { $0.webView === webView }) else { return }
+            guard let tab = model?.tab(for: webView) else { return }
             tab.vaultFilledSinceNav = false
             tab.agentScriptedSinceNav = false
             tab.commitURL()

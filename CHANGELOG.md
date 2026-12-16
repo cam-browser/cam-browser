@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.2.0
+
+For people coming from Arc: spaces, pinned tabs and folders, a command bar, Split View and Peek.
+
+- **Spaces**: a set of tabs for each part of your day, switched with ⌃1 … ⌃9 or the icons at the bottom of the
+  sidebar (a menu at the start of the tab strip when tabs are on top). Each space has a name and an icon, and
+  optionally its own glass colour and clarity and **its own logins** (a separate cookie store; extensions don't
+  run in such a space). Your existing tabs become the first space, "Home".
+- **Pinned tabs and folders**: pinned tabs stay in the sidebar; closing one sends it back to its page, asleep.
+  Folders hold pinned tabs. Right-click a tab, or drag it among the pinned tabs or onto a folder.
+- **Command bar** on ⌘T: addresses, searches, open tabs of every space, and commands. A site's name then Tab
+  searches that site. Settings → General → "⌘T opens the command bar" turns it off.
+- **Split View**: two tabs side by side with a handle to resize. ⌥-click a link, ⌃⇧=, or right-click a tab or link.
+- **Peek**: ⇧-click a link to open it over the page. Esc lets it go, ⌘O keeps it as a tab, and ✨ asks Spark
+  what the page is.
+- **Tabs that tidy themselves**: optionally, tabs you haven't looked at for 12 hours to 30 days go to a searchable
+  archive (Spaces → Archived Tabs). Off until you choose a time. **Tidy Tabs** sorts open tabs into named folders.
+- **Arc import** now brings your spaces, their pinned tabs and their folders, not only bookmarks and history.
+  Tested against a file laid out the way Arc writes its sidebar, not yet against every Arc version.
+- **Page tools**: Reader (⌥⌘R), Hide an Element (⌥⇧⌘H, remembered per site), Copy Link (⇧⌘C) and as Markdown
+  (⌥⇧⌘C), Capture Page (⇧⌘2), history on right-clicking Back and Forward, "Reload Without Cache" and "Clear Cookies
+  for This Site" on right-clicking Reload.
+- **Media**: a playing video pops out into Picture in Picture when you leave its tab and returns when you come back
+  (Settings → General to turn it off); a tab playing elsewhere shows a card with play/pause and mute. ⌃Tab goes
+  to the tab you used last.
+- **Light or dark**: Settings → General → Appearance, or type "dark" in the command bar.
+- **The settings balloon** (the slider button) is always readable now: it is filled with the glass's colour instead
+  of being see-through.
+- **From your feedback**:
+  - Middle-click a tab to close it, in the sidebar and in the top strip.
+  - Settings → General → Passwords: turn off "Offer to save passwords" and "Offer to fill saved passwords".
+    The save question also has a "Never offer to save passwords" link.
+  - Cookie banners of the common consent platforms no longer flash before Cam rejects them. A wall that only lets
+    you accept or pay is shown after a moment, for you to answer.
+  - The empty space a blocked ad leaves is closed up (boxes with any text, picture or control are never touched).
+  - YouTube: ad boxes are hidden before they are drawn, with the space around them, and video ads no longer get
+    stuck. They still take a few silent seconds: YouTube sends them from its own servers.
+- **Closing a tab ends its sound and its popped-out video** for certain.
+- With tabs on top, the tab you're on is scrolled into view.
+- **Tour**: three new cards (spaces, the command bar, two pages side by side).
+- **Agents**: `/tabs` says which space a tab is in and whether it is pinned; `/click` accepts `"modifiers"`
+  (`shift`, `alt`, `cmd`).
+- The app is about 3.8 MB (was 3.2 MB).
+
+Still missing: more than one window, page translation, sync between Macs.
+
 ## 0.1.2
 
 Fixes from an outside security review of 0.1.1.

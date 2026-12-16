@@ -156,7 +156,8 @@ final class ControlServer {
                 if t.isPrivate { return ["index": i, "private": true, "active": t.id == model.selected?.id] }
                 return ["index": i, "title": t.title, "url": t.url?.absoluteString ?? "",
                  "loading": t.isLoading, "active": t.id == model.selected?.id,
-                 "loginForm": t.loginFormPresent, "savePrompt": t.pendingSave != nil]
+                 "loginForm": t.loginFormPresent, "savePrompt": t.pendingSave != nil,
+                 "space": model.spaces.first { $0.id == t.spaceID }?.name ?? "", "pinned": t.pinned]
             }
             return .json(["tabs": list])
 
@@ -174,7 +175,8 @@ final class ControlServer {
 
         case ("POST", "/select"):
             guard let i = intArg("index"), model.tabs.indices.contains(i) else { return .json(["error": "index"], status: 400) }
-            model.select(index: i)
+            // The index counts every tab (as /tabs lists them); selecting one in another space goes there.
+            model.selectedID = model.tabs[i].id
             return .json(["ok": true])
 
         case ("POST", "/close"):
@@ -342,7 +344,17 @@ final class ControlServer {
             model.agentMove(to: p, action: L("👆 clicking"))
             try? await Task.sleep(for: .milliseconds(450))   // let Spark fly there first
             model.agentClicked()
-            let ok = await Automation.click(t.webView, css: p, count: min(3, intArg("count") ?? 1))
+            // Optional "modifiers": "shift" (Peek), "alt" (Split View), "cmd" (background tab).
+            var flags: NSEvent.ModifierFlags = []
+            for m in (arg("modifiers") as? String ?? "").lowercased().split(separator: "+") {
+                switch m {
+                case "shift": flags.insert(.shift)
+                case "alt", "option": flags.insert(.option)
+                case "cmd", "command": flags.insert(.command)
+                default: break
+                }
+            }
+            let ok = await Automation.click(t.webView, css: p, count: min(3, intArg("count") ?? 1), flags: flags)
             return .json(["ok": ok, "x": p.x, "y": p.y])
 
         case ("POST", "/type"):

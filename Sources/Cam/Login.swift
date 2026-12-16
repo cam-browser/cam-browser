@@ -115,7 +115,7 @@ final class LoginMessageHandler: NSObject, WKScriptMessageHandler {
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
         MainActor.assumeIsolated {
             guard message.frameInfo.isMainFrame,
-                  let model, let tab = model.tabs.first(where: { $0.webView === message.webView }),
+                  let model, let tab = model.tab(for: message.webView),
                   let body = message.body as? [String: Any], let type = body["type"] as? String,
                   // Use the URL WebKit reports, never anything the page claims.
                   let url = message.webView?.url, let site = Vault.eligible(url),
@@ -129,6 +129,7 @@ final class LoginMessageHandler: NSObject, WKScriptMessageHandler {
             case "user":
                 if let u = body["username"] as? String, !u.isEmpty { tab.lastUsername = u }
             case "submit":
+                guard TabSettings.shared.offerToSavePasswords else { return }
                 guard let pw = body["password"] as? String, !pw.isEmpty else { return }
                 var user = (body["username"] as? String) ?? ""
                 if user.isEmpty { user = tab.lastUsername ?? "" }

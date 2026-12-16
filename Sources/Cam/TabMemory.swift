@@ -106,7 +106,7 @@ extension BrowserModel {
     }
 
     func sleepTab(_ tab: Tab) {
-        guard tab.id != selectedID else { return }
+        guard !shownIDs.contains(tab.id) else { return }
         tab.sleep()
         if cpuHogID == tab.id { cpuHogID = nil }
         sampleUsage()

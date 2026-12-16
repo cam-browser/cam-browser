@@ -23,11 +23,15 @@ struct HTabPill: View {
         HStack(spacing: 6) {
             if tab.isLoading { ProgressView().controlSize(.mini) }
             else if tab.isPrivate { Image(systemName: "eyeglasses").font(.system(size: 10)).foregroundStyle(.purple) }
+            else if tab.pinned { Image(systemName: tab.isAsleep ? "pin" : "pin.fill").font(.system(size: 9)).foregroundStyle(.secondary) }
             else if tab.isAsleep { Image(systemName: "moon.zzz").font(.system(size: 10)).foregroundStyle(.secondary) }
             Text(tab.title)
                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
                 .lineLimit(1)
-                .frame(maxWidth: 190, alignment: .leading)
+                .frame(maxWidth: tab.pinned ? 110 : 190, alignment: .leading)
+            if BrowserModel.current?.split(containing: tab) != nil {
+                Image(systemName: "rectangle.split.2x1").font(.system(size: 9)).foregroundStyle(.secondary)
+            }
             SpeakerButton(tab: tab)
             if let n = tab.unreadCount {
                 Text(n > 99 ? "99+" : "\(n)")

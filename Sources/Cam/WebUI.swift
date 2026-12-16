@@ -85,7 +85,7 @@ extension PopupDelegate {
             default: ask = L("\(host) wants to use your camera and microphone.")
             }
             let key = "\(host)|\(type.rawValue)"
-            let isPrivate = model?.tabs.first { $0.webView === webView }?.isPrivate ?? false
+            let isPrivate = model?.tab(for: webView)?.isPrivate ?? false
             if let saved = SitePermissions.media[key] { decisionHandler(saved ? .grant : .deny); return }
             sheet(webView, frame: frame, text: ask,
                   buttons: [L("Allow"), L("Don't Allow")]) { r in
@@ -167,7 +167,7 @@ final class NotificationBridge: NSObject, WKScriptMessageHandler, UNUserNotifica
                   let host = webView.url?.host, let body = message.body as? [String: Any],
                   let type = body["type"] as? String else { return }
             // Notification Center keeps what it shows, so private tabs can't notify.
-            if model?.tabs.first(where: { $0.webView === webView })?.isPrivate == true {
+            if model?.tab(for: webView)?.isPrivate == true {
                 if type == "request" { webView.evaluateJavaScript("window.__camPermResolve && window.__camPermResolve('denied')") }
                 return
             }
@@ -181,7 +181,7 @@ final class NotificationBridge: NSObject, WKScriptMessageHandler, UNUserNotifica
                 }
             case "show":
                 guard SitePermissions.notifications[host] == "granted" else { return }
-                let tabID = model?.tabs.first { $0.webView === webView }?.id
+                let tabID = model?.tab(for: webView)?.id
                 post(title: body["title"] as? String ?? host, body: body["body"] as? String ?? "",
                      host: host, tag: body["tag"] as? String ?? "", tabID: tabID)
             default: break

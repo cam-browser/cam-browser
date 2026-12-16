@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import UserNotifications
 import WebKit
 
@@ -44,7 +45,7 @@ extension AppDelegate {
         MainActor.assumeIsolated {
             let menu = NSMenu()
             guard let model = BrowserModel.current else { return menu }
-            for tab in model.tabs.prefix(20) {
+            for tab in model.orderedTabs(in: model.spaceID).prefix(20) {
                 let title = tab.title.count > 60 ? String(tab.title.prefix(57)) + "…" : tab.title
                 let item = NSMenuItem(title: title, action: #selector(dockSelectTab(_:)), keyEquivalent: "")
                 item.target = self
@@ -77,6 +78,48 @@ extension AppDelegate {
     }
 }
 
+// MARK: - Middle click on a tab closes it
+
+/// SwiftUI has no middle-click gesture: each tab puts a plain, invisible view behind itself (so AppKit knows
+/// where it is, also while its list scrolls), and one monitor looks which of them was clicked.
+@MainActor
+enum MiddleClick {
+    private static var monitor: Any?
+    static let areas = NSHashTable<AreaView>.weakObjects()
+
+    final class AreaView: NSView {
+        weak var tab: Tab?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }      // clicks go to the tab itself
+    }
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { e in
+            guard e.buttonNumber == 2, let model = BrowserModel.current, let window = e.window,
+                  window === WindowConfigurator.lights.window, window.attachedSheet == nil,
+                  let tab = areas.allObjects.first(where: {
+                      // Its own bounds, cut to what the list shows: views don't clip, so visibleRect alone is the whole strip.
+                      $0.window === window && $0.bounds.intersection($0.visibleRect).contains($0.convert(e.locationInWindow, from: nil))
+                  })?.tab, model.tabs.contains(where: { $0.id == tab.id }) else { return e }
+            model.close(tab)
+            return nil
+        }
+    }
+}
+
+struct MiddleClickArea: NSViewRepresentable {
+    let tab: Tab
+
+    func makeNSView(context: Context) -> MiddleClick.AreaView {
+        let v = MiddleClick.AreaView()
+        v.tab = tab
+        MiddleClick.areas.add(v)
+        return v
+    }
+
+    func updateNSView(_ v: MiddleClick.AreaView, context: Context) { v.tab = tab }
+}
+
 // MARK: - Right-click menu
 
 /// WKWebView with Cam's own context-menu items.
@@ -85,7 +128,14 @@ final class CamWebView: WKWebView {
     private var menuPoint = CGPoint.zero
     private var menuPrefer = "text"
 
+    /// A click in the other half of a split makes that half the current tab.
+    override func mouseDown(with event: NSEvent) {
+        MainActor.assumeIsolated { BrowserModel.current?.paneClicked(self) }
+        super.mouseDown(with: event)
+    }
+
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        MainActor.assumeIsolated { BrowserModel.current?.paneClicked(self) }
         super.willOpenMenu(menu, with: event)
         for item in menu.items {
             switch item.identifier?.rawValue {
@@ -109,6 +159,16 @@ final class CamWebView: WKWebView {
         menuPrefer = ids.contains("WKMenuItemIdentifierCopyImage") ? "image"
             : (ids.contains("WKMenuItemIdentifierCopyLink") && !hasSelection ? "link" : "text")
 
+        if ids.contains("WKMenuItemIdentifierCopyLink") {
+            // After "Open Link in New Tab": glance at it, or put it beside this page.
+            let at = (menu.items.firstIndex { $0.identifier?.rawValue == "WKMenuItemIdentifierOpenLinkInNewWindow" } ?? -1) + 1
+            let peek = NSMenuItem(title: L("Peek at Link"), action: #selector(peekLink(_:)), keyEquivalent: "")
+            peek.target = self
+            let split = NSMenuItem(title: L("Open Link in Split View"), action: #selector(splitLink(_:)), keyEquivalent: "")
+            split.target = self
+            menu.insertItem(split, at: at)
+            menu.insertItem(peek, at: at)
+        }
         menu.addItem(.separator())
         let magnet = NSMenuItem(title: L("Add to Magnet"), action: #selector(addToMagnet(_:)), keyEquivalent: "")
         magnet.target = self
@@ -131,6 +191,32 @@ final class CamWebView: WKWebView {
         }
     }
 
+    /// The link under the right-click, read from the page at that point.
+    private func linkAtMenuPoint(_ done: @escaping @MainActor (URL) -> Void) {
+        let js = "const e = document.elementFromPoint(x, y); const a = e && e.closest('a[href]'); return a ? a.href : null;"
+        callAsyncJavaScript(js, arguments: ["x": menuPoint.x, "y": menuPoint.y], in: nil, in: .defaultClient) { result in
+            MainActor.assumeIsolated {
+                guard case .success(let v) = result, let s = v as? String, let u = URL(string: s),
+                      ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return }
+                done(u)
+            }
+        }
+    }
+
+    @objc private func peekLink(_ sender: Any?) {
+        linkAtMenuPoint { [weak self] url in
+            guard let self, let model = BrowserModel.current else { return }
+            model.openPeek(url, from: model.tab(for: self))
+        }
+    }
+
+    @objc private func splitLink(_ sender: Any?) {
+        linkAtMenuPoint { [weak self] url in
+            guard let self, let model = BrowserModel.current else { return }
+            model.openInSplit(url, beside: model.tab(for: self))
+        }
+    }
+
     @objc private func addToMagnet(_ sender: Any?) {
         let point = menuPoint, prefer = menuPrefer
         MainActor.assumeIsolated {
@@ -145,7 +231,8 @@ final class CamWebView: WKWebView {
             guard !text.isEmpty, let url = AddressResolver.searchURL(text) else { return }
             guard let model = BrowserModel.current else { return }
             // A search started in a private tab stays private.
-            model.newTab(url: url, isPrivate: model.tabs.first { $0.webView === self }?.isPrivate ?? false)
+            let opener = model.tab(for: self)
+            model.newTab(url: url, isPrivate: opener?.isPrivate ?? false, after: opener)
         }
     }
 

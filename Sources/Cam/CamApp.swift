@@ -22,7 +22,10 @@ struct CamApp: App {
         BrowserModel.current = model
         if model.agentControlEnabled { ControlServer.shared.start(model: model) }
         let m = model
-        DispatchQueue.main.async { ExtensionManager.shared.start(model: m) }
+        DispatchQueue.main.async { ExtensionManager.shared.start(model: m); BrowserModel.applyAppearance(); MiddleClick.install() }
+        #if DEBUG
+        DispatchQueue.main.async { ElementExport.runIfAsked(model: m) }
+        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
             Task { await UpdateChecker.shared.checkIfDue(model: m) }
         }
@@ -42,7 +45,7 @@ struct CamApp: App {
                 }
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Tab") { model.newTab(); model.focusAddressRequest += 1 }
+                Button("New Tab") { model.newTabCommand() }
                     .keyboardShortcut("t")
                 Button("New Private Tab") { model.newPrivateTab() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -51,9 +54,18 @@ struct CamApp: App {
                 Button("Reopen Closed Tab") { model.reopenClosedTab() }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.closedTabs.isEmpty)
+                Button("Open Peek as Tab") { model.keepPeek() }
+                    .keyboardShortcut("o")
+                    .disabled(model.peek == nil)
                 Divider()
                 Button("Open Location") { model.focusAddressRequest += 1 }
                     .keyboardShortcut("l")
+                Button("Copy Link") { model.copyLink() }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                Button("Copy Link as Markdown") { model.copyLink(markdown: true) }
+                    .keyboardShortcut("c", modifiers: [.command, .shift, .option])
+                Button("Capture Page") { model.capturePage() }
+                    .keyboardShortcut("2", modifiers: [.command, .shift])
                 Button("Import Passwords CSV…") { Vault.shared.importFromPasswordsApp() }
                 Divider()
                 Button("Add to Favorites") { model.toggleBookmark() }
@@ -70,6 +82,30 @@ struct CamApp: App {
             }
             CommandGroup(replacing: .help) {
                 Button("Take the Tour") { model.takeTour() }
+            }
+            CommandMenu("Spaces") {
+                Button("New Space…") { model.newSpace() }
+                Button("Edit Space…") { model.editSpace() }
+                Button("Delete Space…") { if let s = model.currentSpace { model.askToDelete(s) } }
+                    .disabled(model.spaces.count < 2)
+                Divider()
+                Button("Next Space") { model.switchSpace(offset: 1) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                    .disabled(model.spaces.count < 2)
+                Button("Previous Space") { model.switchSpace(offset: -1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                    .disabled(model.spaces.count < 2)
+                Divider()
+                ForEach(Array(model.spaces.prefix(9).enumerated()), id: \.element.id) { i, s in
+                    Button(s.name) { model.switchSpace(index: i) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .control)
+                }
+                Divider()
+                Button(model.selected?.pinned == true ? "Unpin Tab" : "Pin Tab") { if let t = model.selected { model.togglePin(t) } }
+                    .keyboardShortcut("p", modifiers: [.command, .option])
+                Button("New Folder…") { model.askForFolder() }
+                Button("Tidy Tabs") { Task { await model.tidyTabs() } }
+                Button("Archived Tabs") { HistorySearch.shared.showArchive = true; model.historyOpen = true }
             }
             CommandMenu("Spark") {
                 Button(model.buddy.enabled ? "Stop Watch Buddy" : "Watch Buddy") { model.buddy.enabled.toggle() }
@@ -98,6 +134,18 @@ struct CamApp: App {
                     .keyboardShortcut("]")
                 Button("Reload") { model.selected?.webView.reload() }
                     .keyboardShortcut("r")
+                Button("Reload Without Cache") { model.hardReload() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift, .option])
+                Button("Reader") { model.toggleReader() }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
+                Button(model.activeSplit == nil ? "Split View…" : "Separate Split View") { model.splitCommand() }
+                    .keyboardShortcut("=", modifiers: [.control, .shift])
+                Button("Swap Split Panes") { model.swapSplit() }
+                    .disabled(model.activeSplit == nil)
+                Button("Hide an Element…") { model.hideElement() }
+                    .keyboardShortcut("h", modifiers: [.command, .option, .shift])
+                Button("Show Hidden Elements Again") { model.showHiddenElements() }
+                    .disabled(model.hiddenHere == 0)
                 Divider()
                 Button("Show History") { model.historyOpen = true }
                     .keyboardShortcut("y")
@@ -124,6 +172,8 @@ struct CamApp: App {
                 Button("Show/Hide Sidebar") { model.toggleSidebar() }
                     .keyboardShortcut("s")
                 Divider()
+                Button("Last Used Tab") { model.selectLastUsed() }
+                    .keyboardShortcut(.tab, modifiers: .control)
                 Button("Next Tab") { model.select(offset: 1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
                 Button("Previous Tab") { model.select(offset: -1) }

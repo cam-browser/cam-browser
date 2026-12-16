@@ -3,7 +3,7 @@
            "cam": "Cam 0.1.0 (public build, default settings: ad & tracker blocking on)",
            "chrome": "Google Chrome (latest stable, fresh profile)", "arc": "Arc (latest, signed-in account, tabs opened in one window)",
            "loadWaitSec": 35, "idleWindowSec": 20},
- "Cam":    {"memoryMB": 1866.9, "loadCpuSec": 53.13, "idleCpuPct": 3.77,  "processes": 17, "wakeupsPerSec": 147.3, "appSizeMB": 3.4, "launchSec": 0.45},
+ "Cam":    {"memoryMB": 1866.9, "loadCpuSec": 53.13, "idleCpuPct": 3.77,  "processes": 17, "wakeupsPerSec": 147.3, "appSizeMB": 3.8, "launchSec": 0.45},
  "Chrome": {"memoryMB": 2476.4, "loadCpuSec": 57.25, "idleCpuPct": 61.61, "processes": 55, "wakeupsPerSec": 307.2, "appSizeMB": 769, "launchSec": 1.16},
  "Arc":    {"memoryMB": 2857.3, "loadCpuSec": 51.43, "idleCpuPct": 30.19, "processes": 42, "wakeupsPerSec": 142.4, "appSizeMB": 893, "launchSec": 3.04},
  "Safari": {"memoryMB": 2639.2, "loadCpuSec": 62.2,  "idleCpuPct": 5.59,  "processes": 35, "wakeupsPerSec": 142.1, "note": "reference only: the owner's existing Safari profile, not a clean one"}

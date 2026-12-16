@@ -24,8 +24,8 @@
 <text x="874.4" y="274" font-size="15" fill="#191919" font-weight="400">30.2%</text>
 <text x="30" y="362" font-size="17" font-weight="600" fill="#191919">App size on disk</text>
 <text x="30" y="406" font-size="15" fill="#191919" font-weight="700">Cam</text>
-<rect x="110" y="388" width="3.0" height="26" rx="4" fill="#257de0"><title>Cam: 3.4 MB</title></rect>
-<text x="121.0" y="406" font-size="15" fill="#191919" font-weight="700">3.4 MB</text>
+<rect x="110" y="388" width="3.0" height="26" rx="4" fill="#257de0"><title>Cam: 3.8 MB</title></rect>
+<text x="121.0" y="406" font-size="15" fill="#191919" font-weight="700">3.8 MB</text>
 <text x="30" y="450" font-size="15" fill="#191919" font-weight="400">Chrome</text>
 <rect x="110" y="432" width="310.0" height="26" rx="4" fill="#a3a3a3"><title>Chrome: 769 MB</title></rect>
 <text x="428.0" y="450" font-size="15" fill="#191919" font-weight="400">769 MB</text>
@@ -62,5 +62,5 @@
 <text x="610" y="714" font-size="15" fill="#191919" font-weight="400">Arc</text>
 <rect x="690" y="696" width="166.9" height="26" rx="4" fill="#a3a3a3"><title>Arc: 142</title></rect>
 <text x="864.9" y="714" font-size="15" fill="#191919" font-weight="400">142</text>
-<text x="30" y="798" font-size="13" fill="#666666">Measured 2026-12-15 with benchmarks/run_bench.py . One short run each; method and caveats in benchmarks/RESULTS.md.</text>
+<text x="30" y="798" font-size="13" fill="#666666">Measured 2026-12-15 with benchmarks/run_bench.py . One short run each, Cam 0.1.0 (app size: 0.2.1). Method and caveats: benchmarks/RESULTS.md.</text>
 </svg>

@@ -971,8 +971,11 @@ struct OpacityPanel: View {
                 .font(.system(size: 12))
             Toggle("Remove tracking from links", isOn: $model.cleanLinksEnabled)
                 .font(.system(size: 12))
-            Button("Clear History") { model.history.clear() }
-                .controlSize(.small)
+            Button("Clear Browsing Data…") {
+                model.showOpacityPanel = false
+                DispatchQueue.main.async { model.askToClearData() }
+            }
+            .controlSize(.small)
             Toggle("Darken pages in Dark Mode", isOn: $model.forceDarkPages)
                 .font(.system(size: 12))
             Text("🌙 Night glass: toggle it with the moon button below. In Dark Mode the glass darkens too.")
@@ -1000,9 +1003,10 @@ struct OpacityPanel: View {
 /// One row in the vertical tab list.
 @MainActor
 func confirmDeleteVault() {
-    Vault.shared.loadIfNeeded()
+    Vault.shared.loadIfNeeded(byUser: true)
     let a = NSAlert()
-    a.messageText = L("Permanently delete \(Vault.shared.count) passwords from Cam?")
+    a.messageText = Vault.shared.loaded ? L("Permanently delete \(Vault.shared.count) passwords from Cam?")
+        : L("Permanently delete all saved passwords from Cam?")
     a.informativeText = L("This can't be undone. Your passwords in the Apple Passwords app aren't affected.")
     a.alertStyle = .warning
     a.addButton(withTitle: L("Delete"))

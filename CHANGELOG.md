@@ -1,5 +1,16 @@
 # Changelog
 
+## Next
+
+- **Passwords**: with both password offers turned off, or no password saved, Cam no longer touches its Keychain item,
+  so macOS doesn't ask about the "Cam Browser password vault key" on login pages. If you deny that question, pages
+  don't bring it up again until you restart Cam.
+- **Clear Browsing Data**: has a shortcut (⇧⌘⌫) and remembers what you cleared last time. The slider button's panel opens
+  the same dialog; its old button cleared the history at once, without asking.
+- **Right-click a selection**: the menu names your own search engine instead of always saying Google.
+- macOS's "find devices on local networks" question now says why it appears: a website you opened asked for it.
+- Settings → Extensions says why ad blockers made only for Safari don't show up there.
+
 ## 0.2.3
 
 - **Settings → AI**: deleting a Magnet template quit Cam. It now just deletes the template.

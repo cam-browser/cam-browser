@@ -125,7 +125,7 @@ final class LoginMessageHandler: NSObject, WKScriptMessageHandler {
             switch type {
             case "form":
                 tab.loginFormPresent = (body["has"] as? Bool) ?? false
-                if tab.loginFormPresent { Vault.shared.loadIfNeeded() }
+                if tab.loginFormPresent, TabSettings.shared.offerToFillPasswords { Vault.shared.loadIfNeeded() }
             case "user":
                 if let u = body["username"] as? String, !u.isEmpty { tab.lastUsername = u }
             case "submit":

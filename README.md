@@ -191,7 +191,7 @@ settings stay as they are.
 - **A first launch worth watching**: a sunrise that turns into glass, then a short animated tour that points at
   the real buttons. Esc skips it; Help → Take the Tour brings it back.
 - **The basics**: reopen a closed tab (⌘⇧T), history with search (⌘Y), print (⌘P), ⌘-click or middle-click
-  for a background tab, middle-click a tab to close it, drag tabs to reorder, clear browsing data by time range, Web Inspector.
+  for a background tab, middle-click a tab to close it, drag tabs to reorder, clear browsing data by time range (⇧⌘⌫), Web Inspector.
 - **Start page**: your favorites and most visited sites on a glass card over your own wallpaper,
   with a search field and Ask Spark; choose what it shows and its background, or open new tabs on
   a blank page or a website of your choice.

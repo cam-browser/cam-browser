@@ -250,7 +250,7 @@ extension BrowserModel {
         add(nightOn ? L("Night Glass Off") : L("Night Glass On"), "moon.stars", "") { m in m.nightOn.toggle() }
         add(tabLayout == .vertical ? L("Horizontal Tabs") : L("Vertical Tabs"), "rectangle.topthird.inset.filled", "⌥⌘T") { $0.toggleTabLayout() }
         add(L("Clear Cookies for This Site"), "trash", "", when: hasPage, careful: true) { $0.clearSiteData() }
-        add(L("Clear Browsing Data…"), "trash", "", careful: true) { $0.askToClearData() }
+        add(L("Clear Browsing Data…"), "trash", "⇧⌘⌫", careful: true) { $0.askToClearData() }
         add(L("Reload Without Cache"), "arrow.clockwise", "⌥⇧⌘R", when: hasPage) { $0.hardReload() }
         add(L("Find in Page"), "magnifyingglass", "⌘F", when: hasPage) { m in m.findOpen = true; m.findFocusRequest += 1 }
         add(L("Ask About This Page"), "sparkles", "⌘J", when: hasPage) { m in m.askOpen = true; m.askFocusRequest += 1 }

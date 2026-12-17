@@ -135,6 +135,13 @@ final class CamWebView: WKWebView {
         super.mouseDown(with: event)
     }
 
+    /// ⇧⌘⌫ is Clear Browsing Data even while a field on the page has the cursor; WebKit would keep it for editing.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.keyCode == 51, event.modifierFlags.intersection([.command, .shift, .option, .control]) == [.command, .shift],
+           NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         MainActor.assumeIsolated { BrowserModel.current?.paneClicked(self) }
         super.willOpenMenu(menu, with: event)
@@ -144,6 +151,7 @@ final class CamWebView: WKWebView {
                 item.title = L("Open Link in New Tab")      // Cam opens these as tabs
             case "WKMenuItemIdentifierSearchWeb":
                 // WebKit's item would open the *default* browser; search in Cam instead.
+                item.title = L("Search with \(SearchEngine.current.title)")     // WebKit's title always says Google
                 item.target = self
                 item.action = #selector(searchSelection(_:))
             default: break

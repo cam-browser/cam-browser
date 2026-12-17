@@ -161,8 +161,6 @@ struct CamApp: App {
                 Divider()
                 Button("Zoom In") { model.zoom(1) }
                     .keyboardShortcut("+")
-                Button("Zoom In ") { model.zoom(1) }
-                    .keyboardShortcut("=")
                 Button("Zoom Out") { model.zoom(-1) }
                     .keyboardShortcut("-")
                 Button("Actual Size") { model.zoom(nil) }

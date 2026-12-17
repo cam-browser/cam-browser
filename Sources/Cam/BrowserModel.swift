@@ -318,7 +318,11 @@ final class BrowserModel {
         didSet { UserDefaults.standard.set(cleanLinksEnabled, forKey: "cleanLinks") }
     }
     @ObservationIgnored private var adRules: WKContentRuleList?
-    var findOpen = false
+    var findOpen = false {
+        didSet { if oldValue && !findOpen { endFind() } }
+    }
+    /// The page the last search ran in; it isn't the selected one any more when a tab switch closes the bar.
+    @ObservationIgnored private weak var findPage: WKWebView?
     var findText = ""
     var findNotFound = false
     var findFocusRequest = 0
@@ -862,12 +866,35 @@ final class BrowserModel {
 
     func find(backwards: Bool = false) {
         guard let w = selected?.webView, !findText.isEmpty else { findNotFound = false; return }
+        findPage = w
         let cfg = WKFindConfiguration()
         cfg.backwards = backwards
         cfg.wraps = true
         cfg.caseSensitive = false
         w.find(findText, configuration: cfg) { [weak self] result in
             MainActor.assumeIsolated { self?.findNotFound = !result.matchFound }
+        }
+    }
+
+    /// The bar closed: the match loses its highlight and the keyboard goes back to the page.
+    private func endFind() {
+        findNotFound = false
+        findPage?.evaluateJavaScript("window.getSelection().removeAllRanges()", in: nil, in: .defaultClient)
+        findPage = nil
+        focusPage()
+    }
+
+    /// Puts the keyboard in the page, so Space and the arrows scroll it. A page that was just chosen
+    /// reaches the window a moment later, hence the few tries.
+    func focusPage(tries: Int = 8) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let t = self.selected, t.url != nil, !self.bar.open, !self.findOpen, !self.addressEditing else { return }
+                guard let w = t.webView.window else { if tries > 0 { self.focusPage(tries: tries - 1) }; return }
+                guard w.attachedSheet == nil, self.peek == nil else { return }
+                if let v = w.firstResponder as? NSView, v.isDescendant(of: t.webView) { return }
+                w.makeFirstResponder(t.webView)
+            }
         }
     }
 

@@ -95,7 +95,11 @@ final class NavigationHandler: NSObject, WKNavigationDelegate, WKDownloadDelegat
             tab.vaultFilledSinceNav = false
             tab.agentScriptedSinceNav = false
             tab.commitURL()
-            if model?.selected?.id == tab.id { model?.syncAddressBar(to: tab.url) }
+            if model?.selected?.id == tab.id {
+                model?.syncAddressBar(to: tab.url)
+                // Opened from a field that let go of the keyboard (address bar, start page): the page takes it.
+                if let w = webView.window, w.firstResponder === w { model?.focusPage() }
+            }
         }
     }
 

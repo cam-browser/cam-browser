@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.2.4
 
 - **Passwords**: with both password offers turned off, or no password saved, Cam no longer touches its Keychain item,
   so macOS doesn't ask about the "Cam Browser password vault key" on login pages. If you deny that question, pages
@@ -10,6 +10,13 @@
 - **Right-click a selection**: the menu names your own search engine instead of always saying Google.
 - macOS's "find devices on local networks" question now says why it appears: a website you opened asked for it.
 - Settings → Extensions says why ad blockers made only for Safari don't show up there.
+- **Keyboard**: after you switch tabs, open an address or close Find, the keyboard is in the page: Space and the arrows
+  scroll it right away. Closing Find also removes the highlight.
+- **Setup**: if macOS keeps Safari's files closed, the import step explains it first; System Settings opens only when you ask.
+- **First launch**: the welcome lines turn dark when a light window is behind the glass. The tour's progress bars no longer
+  run into the key hints.
+- On keyboards where macOS moves menu shortcuts to other keys (Turkish, for example), ⌘, and ⌃⇧= work too.
+- A short Spark answer gets a short box. Finished and failed downloads say so. "Zoom In" is in the menu once.
 
 ## 0.2.3
 

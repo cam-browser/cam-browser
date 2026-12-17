@@ -59,6 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/instal
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
 [![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)](PRIVACY.md)
+[![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
 "Cam" means *glass* in Turkish. [Moving from Arc](#coming-from-arc) · [All features](#features) · [Benchmarks](#benchmarks) · [Install help](#install) · [Let AI agents use it](#let-ai-agents-use-cam) · [Known gaps](#known-gaps) · [Website](https://cam-browser.github.io)
 

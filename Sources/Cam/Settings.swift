@@ -127,7 +127,7 @@ struct GeneralSettings: View {
                     Text("Dark").tag("dark")
                 }
                 Toggle("Tint the glass with the page's background", isOn: $model.pageTintEnabled)
-                Toggle("Darken pages in Dark Mode", isOn: $model.forceDarkPages)
+                Toggle("Darken pages in Dark Mode", isOn: $model.adaptiveDark)
                 Toggle("Light trackpad haptics", isOn: $model.hapticsEnabled)
             }
             Section("Developer") {

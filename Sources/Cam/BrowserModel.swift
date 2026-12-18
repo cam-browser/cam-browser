@@ -46,6 +46,14 @@ final class Tab: Identifiable {
     var hovering = false
     /// The page's colour for the glass tint: <meta theme-color>, else the top bar's colour.
     var pageColor: NSColor?
+    /// Glass Mode is on for this page (its site is in `LookMemory.glassSites`); the web view draws no background.
+    var glassOn = false
+    /// The page's own background colour, read by Glass Mode before it made it clear: the tint behind the page.
+    var glassPageColor: NSColor?
+    /// How much of that colour the glass behind the page shows; Glass Mode picks it per page so its text stays readable.
+    var glassFill: Double?
+    /// What the page scripts last reported (adaptive dark, Glass Mode): for the control port and tests.
+    @ObservationIgnored var lookReport: [String: Any] = [:]
     // Password vault state for this tab.
     var loginFormPresent = false
     /// The vault filled this page: the control port may not read it until the next navigation.
@@ -209,6 +217,7 @@ final class Tab: Identifiable {
 
     func refreshPageColor() {
         guard url != nil else { pageColor = nil; return }
+        if glassOn { pageColor = glassPageColor ?? pageColor; return }      // the page itself is clear now
         colorTask?.cancel()
         colorTask = Task {
             let v = try? await webView.callAsyncJavaScript(Self.backgroundJS, arguments: [:], contentWorld: .defaultClient)
@@ -411,11 +420,13 @@ final class BrowserModel {
     var nightFactor: Double { nightOn ? 1 : 0 }
     /// Follows macOS Light/Dark appearance.
     var systemDark = false { didSet { if systemDark != oldValue { applyDarkPages() } } }
-    /// In Dark Mode, also darken pages that have no dark mode of their own. Saved, on by default.
-    var forceDarkPages: Bool = UserDefaults.standard.object(forKey: "forceDarkPages") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(forceDarkPages, forKey: "forceDarkPages"); applyDarkPages() }
+    /// In Dark Mode, darken light pages that have no dark design of their own (adaptive dark: hue kept, photos untouched).
+    /// Saved, on by default. Takes over the old "forceDarkPages" choice.
+    var adaptiveDark: Bool = UserDefaults.standard.object(forKey: "adaptiveDark") as? Bool
+        ?? UserDefaults.standard.object(forKey: "forceDarkPages") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(adaptiveDark, forKey: "adaptiveDark"); applyDarkPages() }
     }
-    var darkPagesActive: Bool { systemDark && forceDarkPages }
+    var darkPagesActive: Bool { systemDark && adaptiveDark }
 
     /// New page loads get it from a user script; open tabs are updated right away.
     /// All page scripts in one place, so turning one feature off never drops another.
@@ -427,9 +438,18 @@ final class BrowserModel {
         ucc.addUserScript(Privacy.signalsScript)             // GPC / DNT on every page
         ucc.addUserScript(Media.userScript)                  // 🔊 indicator, mute, speed, PiP
         if cookieBannersEnabled { ucc.addUserScript(CookieBanners.earlyScript); ucc.addUserScript(CookieBanners.userScript) }
+        // Page looks (PageLook.swift): the colour engine, adaptive dark, then Glass Mode on its sites.
+        ucc.addUserScript(WKUserScript(source: PageLook.coreJS, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Login.world))
         if darkPagesActive {
-            ucc.addUserScript(WKUserScript(source: GlassColor.forceDarkJS(true),
-                                           injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            ucc.addUserScript(WKUserScript(source: PageLook.darkEarlyJS(hosts: LookMemory.shared.darkHosts),
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Login.world))
+            ucc.addUserScript(WKUserScript(source: PageLook.darkJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Login.world))
+        }
+        if !LookMemory.shared.glassSites.isEmpty {
+            ucc.addUserScript(WKUserScript(source: PageLook.glassEarlyJS(hosts: Array(LookMemory.shared.glassSites)),
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Login.world))
+            ucc.addUserScript(WKUserScript(source: PageLook.glassJS(glassConfig), injectionTime: .atDocumentEnd,
+                                           forMainFrameOnly: true, in: Login.world))
         }
         if adBlockEnabled { ucc.addUserScript(AdBlock.youtubeScript); ucc.addUserScript(AdBlock.gapsScript) }
         if let hidden = HiddenElements.shared.userScript { ucc.addUserScript(hidden) }      // elements you hid
@@ -450,8 +470,58 @@ final class BrowserModel {
         let on = darkPagesActive
         installUserScripts()
         for tab in tabs where tab.url != nil && !tab.isAsleep {
-            tab.webView.evaluateJavaScript(GlassColor.forceDarkJS(on), completionHandler: nil)
+            let w = tab.webView
+            if on {
+                w.evaluateJavaScript(PageLook.coreJS + PageLook.darkJS, in: nil, in: Login.world) { _ in
+                    if tab.glassOn { w.evaluateJavaScript(PageLook.glassJS(self.glassConfig, now: true), in: nil, in: Login.world) { _ in } }
+                }
+            } else {
+                w.evaluateJavaScript(PageLook.darkOffJS, in: nil, in: Login.world) { _ in
+                    if tab.glassOn { w.evaluateJavaScript(PageLook.glassJS(self.glassConfig, now: true), in: nil, in: Login.world) { _ in } }
+                }
+            }
         }
+    }
+
+    // MARK: Glass Mode
+
+    /// How Glass Mode draws: how much of the page's own colour stays on the frosted glass behind the page, and the
+    /// darkest / lightest that glass shows over any desktop picture (measured on macOS 27 with Cam's frosted layer).
+    var glassConfig: (light: PageLook.GlassConfig, dark: PageLook.GlassConfig) { PageLook.glassConfigs(appDark: systemDark) }
+
+    /// ⌥⌘G and the address bar button: Glass Mode on or off for the site of the current tab, remembered.
+    func toggleGlass() {
+        guard let tab = selected, let host = tab.url?.host, ["http", "https"].contains(tab.url?.scheme ?? "") else { return }
+        let on = !tab.glassOn
+        LookMemory.shared.setGlass(on, host: host)
+        installUserScripts()
+        for t in tabs where !t.isAsleep && t.url?.host.map({ LookMemory.site($0) }) == LookMemory.site(host) {
+            setGlass(on, for: t)
+            t.webView.evaluateJavaScript(on ? PageLook.coreJS + PageLook.glassJS(glassConfig, now: true) : PageLook.glassOffJS,
+                                         in: nil, in: Login.world) { _ in }
+        }
+        showToast(on ? L("Glass Mode on for \(LookMemory.site(host))") : L("Glass Mode off"))
+    }
+
+    /// What Glass Mode draws behind this tab's page: its own colour (until the page reports it, a neutral one), or nil.
+    func glassBacking(for tab: Tab) -> NSColor? {
+        guard tab.glassOn else { return nil }
+        return tab.glassPageColor ?? (systemDark ? NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1) : .white)
+    }
+
+    /// The web view's own background: none in Glass Mode (Cam's frosted glass shows behind the page).
+    func setGlass(_ on: Bool, for tab: Tab) {
+        if !on { tab.glassPageColor = nil; tab.glassFill = nil }
+        guard tab.glassOn != on else { return }
+        tab.glassOn = on
+        tab.webView.setValue(!on, forKey: "drawsBackground")
+        tab.webView.underPageBackgroundColor = on ? .clear : nil
+        if !on { tab.refreshPageColor() }
+    }
+
+    /// A new page is about to be drawn in this tab: give it Glass Mode (or take it away) before its first frame.
+    func lookCommitted(_ tab: Tab) {
+        setGlass(LookMemory.shared.glass(tab.webView.url?.host), for: tab)
     }
     @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
 
@@ -563,6 +633,7 @@ final class BrowserModel {
     @ObservationIgnored private lazy var notificationBridge = NotificationBridge(model: self)
     @ObservationIgnored private lazy var mediaHandler = MediaHandler(model: self)
     @ObservationIgnored private lazy var hideHandler = HideHandler(model: self)
+    @ObservationIgnored private lazy var lookHandler = LookMessageHandler(model: self)
 
     init() {
         let config = WKWebViewConfiguration()
@@ -583,6 +654,7 @@ final class BrowserModel {
         config.userContentController.add(notificationBridge, name: "camNotify")   // page world
         config.userContentController.add(mediaHandler, contentWorld: Login.world, name: "camMedia")
         config.userContentController.add(hideHandler, contentWorld: Login.world, name: "camHide")
+        config.userContentController.add(lookHandler, contentWorld: Login.world, name: "camLook")
         config.userContentController.addUserScript(Login.userScript)
         buddy.model = self
         race.model = self

@@ -248,6 +248,9 @@ extension BrowserModel {
         add(L("Light Mode"), "sun.max", "") { $0.setAppearance("light") }
         add(L("Match System Appearance"), "circle.lefthalf.filled", "") { $0.setAppearance("") }
         add(nightOn ? L("Night Glass Off") : L("Night Glass On"), "moon.stars", "") { m in m.nightOn.toggle() }
+        if ["http", "https"].contains(selected?.url?.scheme ?? "") {
+            add(selected?.glassOn == true ? L("Glass Mode Off") : L("Glass Mode"), "cube.transparent", "⌥⌘G") { m in m.toggleGlass() }
+        }
         add(tabLayout == .vertical ? L("Horizontal Tabs") : L("Vertical Tabs"), "rectangle.topthird.inset.filled", "⌥⌘T") { $0.toggleTabLayout() }
         add(L("Clear Cookies for This Site"), "trash", "", when: hasPage, careful: true) { $0.clearSiteData() }
         add(L("Clear Browsing Data…"), "trash", "⇧⌘⌫", careful: true) { $0.askToClearData() }

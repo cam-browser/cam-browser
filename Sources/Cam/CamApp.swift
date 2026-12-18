@@ -165,6 +165,9 @@ struct CamApp: App {
                     .keyboardShortcut("-")
                 Button("Actual Size") { model.zoom(nil) }
                     .keyboardShortcut("0")
+                Button(model.selected?.glassOn == true ? "Turn Glass Mode Off" : "Glass Mode") { model.toggleGlass() }
+                    .keyboardShortcut("g", modifiers: [.command, .option])
+                    .disabled(!["http", "https"].contains(model.selected?.url?.scheme ?? ""))
                 Divider()
                 Button(model.tabLayout == .vertical ? "Use Horizontal Tabs" : "Use Vertical Tabs") { model.toggleTabLayout() }
                     .keyboardShortcut("t", modifiers: [.command, .option])

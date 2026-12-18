@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Glass Mode** (⌥⌘G, or the cube in the address bar): the site's own background becomes Cam's frosted Liquid Glass,
+  remembered per site. Text that would get harder to read on the glass gets a darker or lighter ink of the same colour.
+- **Dark Mode for light sites** works a new way: colours keep their hue and only get darker or lighter, text stays easy to
+  read, and photos and videos are left as they are. The old way turned pages negative and then turned pictures back.
+
 ## 0.2.4
 
 - **Passwords**: with both password offers turned off, or no password saved, Cam no longer touches its Keychain item,

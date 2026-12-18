@@ -212,7 +212,7 @@ struct SplitArea: View {
 
     private func pane(_ tab: Tab) -> some View {
         let current = tab.id == model.selectedID
-        return WebViewHost(webView: tab.webView, cornerRadius: cornerRadius)
+        return WebViewHost(webView: tab.webView, cornerRadius: cornerRadius, glass: model.glassBacking(for: tab), glassFill: tab.glassFill ?? model.glassConfig.light.fill)
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(Color.accentColor.opacity(current ? 0.85 : 0), lineWidth: 2)
@@ -250,7 +250,7 @@ struct PeekCard: View {
                 .onTapGesture { model.closePeek() }
             VStack(spacing: 0) {
                 PeekBar(model: model, tab: tab)
-                WebViewHost(webView: tab.webView, cornerRadius: 0)
+                WebViewHost(webView: tab.webView, cornerRadius: 0, glass: model.glassBacking(for: tab), glassFill: tab.glassFill ?? model.glassConfig.light.fill)
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {

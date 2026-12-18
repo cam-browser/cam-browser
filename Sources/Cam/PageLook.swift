@@ -348,15 +348,18 @@ enum PageLook {
         // 3–4. Check every line of text against the darkest and lightest the glass can be, and fix the ink if needed.
         const glassLo = mix(page, fill, CFG.lo), glassHi = mix(page, fill, CFG.hi);
         G.inks = new Map(); G.fixed = 0; G.healed = 0;
+        // Text on a picture, a gradient or a video (also a caption laid over a photo next to it) keeps the site's ink.
         const heal = root => {
-          const stack = [[root, [glassLo, glassHi], false]];
+          const stack = [[root, [glassLo, glassHi], false, false]];
           while (stack.length) {
-            const [el, bgs, pic] = stack.pop();
+            const [el, bgs, pic, overMedia] = stack.pop();
             if (MEDIA.test(el.tagName)) continue;
+            if (el.matches(POP) && el !== root) continue;           // dialogs, menus, popovers keep their own colours
             const cs = getComputedStyle(el);
-            let under = bgs, onPic = pic || imageBg(cs.backgroundImage);
+            const painted = cs.backgroundImage !== 'none';
+            let under = bgs, onPic = pic || painted || (overMedia && (cs.position === 'absolute' || cs.position === 'fixed'));
             const c = rgba(cs.backgroundColor);
-            if (c && c[3] > .02) { under = c[3] >= .98 ? [c.slice(0, 3)] : bgs.map(b => mix(c, c[3], b)); if (c[3] >= .5) onPic = imageBg(cs.backgroundImage); }
+            if (c && c[3] > .02) { under = c[3] >= .98 ? [c.slice(0, 3)] : bgs.map(b => mix(c, c[3], b)); if (c[3] >= .98 && !painted) onPic = false; }
             if (!onPic && hasText(el) && cs.visibility !== 'hidden') {
               const fg = rgba(cs.color);
               if (fg) { const orig = fg.slice(0, 3), f = fixInk(orig, under, parseFloat(cs.fontSize) < 13 ? 5.2 : 4.8);
@@ -364,7 +367,10 @@ enum PageLook {
                 else if (f !== orig) { const key = rgb(f, fg[3]); let id = G.inks.get(key);
                   if (id === undefined) { id = G.inks.size; G.inks.set(key, id); }
                   el.setAttribute('data-cam-ink', id); G.fixed++; } } }
-            for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic]);
+            let media = false;
+            for (let k = el.firstElementChild; k; k = k.nextElementSibling)
+              if (/^(IMG|PICTURE|VIDEO|CANVAS)$/.test(k.tagName) && k.offsetWidth * k.offsetHeight > 4000) { media = true; break; }
+            for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic, media]);
           }
           let s = ''; for (const [key, id] of G.inks) s += `[data-cam-ink="${id}"]{color:${key}!important}`;
           ink.textContent = s;

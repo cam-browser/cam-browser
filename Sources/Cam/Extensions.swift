@@ -646,7 +646,7 @@ struct ExtensionSettings: View {
             }
 
             Section {
-                Text("Cam runs extensions with Apple's WebKit extension engine (the one Safari uses). Most Chrome extensions work. Extensions that talk to a desktop app or use Chrome-only features may not. Extensions never run in private tabs.")
+                Text("Cam runs extensions with Apple's WebKit extension engine (the one Safari uses). Most Chrome extensions work. Extensions that talk to a desktop app or use Chrome-only features may not. Ad blockers made only for Safari (content blockers) can't run in other browsers, so they don't appear here; uBlock Origin Lite does. Extensions never run in private tabs.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

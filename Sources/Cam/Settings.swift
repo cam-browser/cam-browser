@@ -16,6 +16,8 @@ final class SettingsDraft {
     var importBookmarks = true
     var importHistory = true
     var importStatus = ""
+    /// Safari's files are closed to Cam until the user turns on Full Disk Access.
+    var importBlocked = false
     var importing = false
 }
 
@@ -441,13 +443,33 @@ struct ImportControls: View {
         Picker("Browser", selection: $draft.importBrowser) {
             ForEach(SourceBrowser.available) { Text($0.name).tag($0) }
         }
+        .onChange(of: draft.importBrowser) { draft.importBlocked = false; draft.importStatus = "" }
         Toggle("Bookmarks", isOn: $draft.importBookmarks)
         Toggle("History", isOn: $draft.importHistory)
         HStack {
             Button("Import") { Task { await run() } }
                 .disabled(draft.importing || !(draft.importBookmarks || draft.importHistory))
             if draft.importing { ProgressView().controlSize(.small) }
-            Text(draft.importStatus).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+            if !draft.importBlocked {
+                Text(draft.importStatus).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+            }
+        }
+        if draft.importBlocked {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("macOS keeps \(draft.importBrowser.name)'s files closed to other apps. Turn on Cam under Full Disk Access, then press Import again. Or export the bookmarks in \(draft.importBrowser.name) (File → Export) and choose that file.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Open Privacy Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles")!)
+                    }
+                    Button("Import a File…") {
+                        guard let n = Importer.importBookmarksHTMLFile(into: model) else { return }
+                        draft.importBlocked = false
+                        draft.importStatus = L("Imported \(n) bookmarks.")
+                    }
+                }
+                .controlSize(.small)
+            }
         }
     }
 
@@ -460,8 +482,6 @@ struct ImportControls: View {
         if draft.importHistory { parts.append(L("\(r.history) new history items")) }
         if r.pinned > 0 { parts.append(L("\(r.pinned) pinned tabs in \(r.spaces) spaces")) }
         draft.importStatus = parts.joined(separator: ", ") + (r.problems.isEmpty ? "" : "\n⚠️ " + r.problems.joined(separator: "\n"))
-        if r.problems.contains(where: { $0.contains("Full Disk Access") }) {
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles")!)
-        }
+        draft.importBlocked = r.problems.contains { $0.contains("Full Disk Access") }
     }
 }

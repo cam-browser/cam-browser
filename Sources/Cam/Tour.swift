@@ -273,18 +273,19 @@ private final class TourView: NSView {
         stage.addSublayer(ring)
 
         // Progress: short bars, like the sun's reflections in the icon.
+        let hint = text("→ next   ← back   space pause   esc skip", IntroFont.mono(11.5 * u), TourInk.base.withAlphaComponent(0.6))
+        let w = hint.preferredFrameSize().width
         let y = page.maxY - 44 * u, x = left
+        let pitch = min(26 * u, (width - w - 28 * u) / CGFloat(TourCard.all.count))     // the bars end before the hint
         bars = TourCard.all.indices.map { i in
             let b = CALayer()
-            b.frame = CGRect(x: x + CGFloat(i) * 26 * u, y: y, width: 20 * u, height: 4 * u)
+            b.frame = CGRect(x: x + CGFloat(i) * pitch, y: y, width: pitch - 6 * u, height: 4 * u)
             b.cornerRadius = 2 * u
             b.masksToBounds = true
             b.backgroundColor = TourInk.base.withAlphaComponent(0.22).cgColor
             stage.addSublayer(b)
             return b
         }
-        let hint = text("→ next   ← back   space pause   esc skip", IntroFont.mono(11.5 * u), TourInk.base.withAlphaComponent(0.6))
-        let w = hint.preferredFrameSize().width
         hint.frame = CGRect(x: left + width - w, y: y - 6 * u, width: w + 4, height: 18 * u)
         stage.addSublayer(hint)
         CATransaction.commit()

@@ -30,6 +30,8 @@ final class Vault {
 
     @ObservationIgnored private var entries: [LoginEntry] = []
     @ObservationIgnored private var unlockedUntil = Date.distantPast
+    /// The Keychain refused once: pages don't ask again until Cam restarts, only the user's own actions do.
+    @ObservationIgnored private var refused = false
 
     private static let dir = AppIdentity.supportDir
     private static let file = dir.appendingPathComponent("vault.bin")
@@ -79,18 +81,21 @@ final class Vault {
     // MARK: load / save
 
     /// Loads lazily (first login form, import or settings), so the Keychain is touched only when needed.
-    func loadIfNeeded() {
-        guard !loaded else { return }
+    /// macOS can answer with a "confidential information" alert, after an update for example, so nothing is
+    /// asked while no password is saved. `byUser`: the user chose something that needs the vault.
+    func loadIfNeeded(byUser: Bool = false) {
+        guard !loaded, byUser || !refused else { return }
         do {
-            let k = try Self.key()
-            if let data = try? Data(contentsOf: Self.file) {
-                let box = try AES.GCM.SealedBox(combined: data)
+            if FileManager.default.fileExists(atPath: Self.file.path) {
+                let k = try Self.key()
+                let box = try AES.GCM.SealedBox(combined: Data(contentsOf: Self.file))
                 entries = try JSONDecoder().decode([LoginEntry].self, from: AES.GCM.open(box, using: k))
             }
             count = entries.count
             loaded = true
             lastError = nil
         } catch {
+            refused = true
             lastError = error.localizedDescription
         }
     }
@@ -211,7 +216,7 @@ final class Vault {
     }
 
     func upsert(url: URL, username: String, password: String) {
-        loadIfNeeded()
+        loadIfNeeded(byUser: true)
         guard loaded, let host = url.host, let s = Self.eligible(url) else { return }
         if let i = entries.firstIndex(where: { Self.site($0.host) == s && $0.username == username }) {
             entries[i].password = password
@@ -222,16 +227,24 @@ final class Vault {
         save()
     }
 
+    /// Removes the file itself: that needs no key, and an empty vault never asks the Keychain for anything.
     func deleteAll() {
-        entries = []
-        save()
+        do {
+            if FileManager.default.fileExists(atPath: Self.file.path) { try FileManager.default.removeItem(at: Self.file) }
+            entries = []
+            count = 0
+            loaded = true
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
     }
 
     // MARK: import (Apple Passwords → File → Export All Passwords → CSV)
 
     /// Opens a file picker, imports, then offers to move the plain-text CSV to the Trash.
     func importFromPasswordsApp() {
-        loadIfNeeded()
+        loadIfNeeded(byUser: true)
         guard loaded else { showAlert(L("Couldn't open the vault"), lastError ?? ""); return }
         let panel = NSOpenPanel()
         panel.title = L("Choose a passwords CSV (Passwords, Safari, Chrome, Firefox…)")

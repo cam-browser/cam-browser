@@ -49,7 +49,8 @@ final class Intro {
         Self.seen = true
         let w = IntroWindow(screen: screen)
         let area = words.offsetBy(dx: main.frame.minX - screen.frame.minX, dy: main.frame.minY - screen.frame.minY)
-        let view = IntroView(frame: NSRect(origin: .zero, size: screen.frame.size), scale: screen.backingScaleFactor, words: area)
+        let view = IntroView(frame: NSRect(origin: .zero, size: screen.frame.size), scale: screen.backingScaleFactor, words: area,
+                             darkInk: Self.lightWindowBehind(words.offsetBy(dx: main.frame.minX, dy: main.frame.minY), main: main))
         view.onSkip = { [weak self] in self?.end(fade: 0.4) }
         w.contentView = view
         window = w
@@ -76,6 +77,21 @@ final class Intro {
             self?.uncover()
             try? await Task.sleep(for: .seconds(length - 1.2))
             if !Task.isCancelled { self?.end(fade: 0) }
+        }
+    }
+
+    /// Is another app's window behind the lines, in light mode? Then it's most likely white (System Settings, right
+    /// after allowing Cam to open), and white letters would disappear. Only window positions are read, not what they show.
+    private static func lightWindowBehind(_ area: NSRect, main: NSWindow) -> Bool {
+        guard BrowserModel.current?.systemDark != true, let top = NSScreen.screens.first?.frame.height,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        let flipped = CGRect(x: area.minX, y: top - area.maxY, width: area.width, height: area.height)
+        return list.contains { w in
+            guard w[kCGWindowLayer as String] as? Int == 0, w[kCGWindowOwnerPID as String] as? Int32 != getpid(),
+                  let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return false }
+            let part = r.intersection(flipped)
+            return !part.isNull && part.width * part.height > flipped.width * flipped.height * 0.35
         }
     }
 
@@ -123,6 +139,8 @@ private final class IntroView: NSView {
     private let scale: CGFloat
     /// Where the lines go (y down).
     private let words: NSRect
+    /// Dark letters with a light edge instead of white ones.
+    private let darkInk: Bool
     private let calm = Motion.reduce
     private var base: CFTimeInterval = 0
 
@@ -134,8 +152,9 @@ private final class IntroView: NSView {
     private var shift: Double { calm ? At.clear - 2.4 : 0 }        // Reduce Motion: no build-up, only fades
     var length: Double { At.leave + 1.0 - shift }
 
-    init(frame: NSRect, scale: CGFloat, words: NSRect) {
+    init(frame: NSRect, scale: CGFloat, words: NSRect, darkInk: Bool) {
         self.scale = scale
+        self.darkInk = darkInk
         self.words = NSRect(x: words.minX, y: frame.height - words.maxY, width: words.width, height: words.height)
         super.init(frame: frame)
         layer = CALayer()
@@ -320,11 +339,12 @@ private final class IntroView: NSView {
             return out
         }
         let accent = IntroFont.accent(small * 1.02)
-        let orange = NSColor(srgbRed: 1, green: 0.60, blue: 0.36, alpha: 1)
+        let ink = darkInk ? NSColor(srgbRed: 0.07, green: 0.06, blue: 0.06, alpha: 1) : .white
+        let orange = darkInk ? NSColor(srgbRed: 0.78, green: 0.26, blue: 0.10, alpha: 1) : NSColor(srgbRed: 1, green: 0.60, blue: 0.36, alpha: 1)
         let lines: [(NSAttributedString, CGFloat, Double)] = [
-            (line([("welcome to", mono(big), .white)], tracking: -0.04), big * 1.12, 0),
-            (line([("cam browser.", mono(big), .white)], tracking: -0.04), big * 1.12, 0.55),
-            (line([("cam means ", mono(small), .white), ("“glass”", accent, orange), (" in Turkish.", mono(small), .white)], tracking: -0.02),
+            (line([("welcome to", mono(big), ink)], tracking: -0.04), big * 1.12, 0),
+            (line([("cam browser.", mono(big), ink)], tracking: -0.04), big * 1.12, 0.55),
+            (line([("cam means ", mono(small), ink), ("“glass”", accent, orange), (" in Turkish.", mono(small), ink)], tracking: -0.02),
              small * 1.5, 1.5),
         ]
         let gap = big * 0.34
@@ -338,8 +358,8 @@ private final class IntroView: NSView {
             t.string = text
             t.contentsScale = scale
             t.frame = CGRect(x: x, y: y.rounded(), width: width + big, height: height + big * 0.2)
-            // Readable on any wallpaper: white letters with a wide, soft shadow.
-            t.shadowColor = .black
+            // Readable on any wallpaper: white letters with a wide, soft shadow (or the other way round).
+            t.shadowColor = darkInk ? .white : .black
             t.shadowOpacity = i == 2 ? 0.75 : 0.5
             t.shadowRadius = i == 2 ? 7 : 22
             t.shadowOffset = CGSize(width: 0, height: i == 2 ? 1 : 2)

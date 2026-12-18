@@ -38,6 +38,7 @@ struct ContentView: View {
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.6), value: model.glassColor))
         .background(WindowConfigurator())
+        .background { ExtraShortcuts(model: model) }
         .sheet(isPresented: Binding(get: { model.magnetResult != nil }, set: { if !$0 { model.magnetResult = nil } })) {
             if let md = model.magnetResult { MagnetResultView(model: model, markdown: md) }
         }
@@ -52,7 +53,7 @@ struct ContentView: View {
         .onChange(of: model.selectedID) {
             // Switching tabs always shows that tab's address (drop any half-typed text).
             model.syncAddressBar(to: model.selected?.url, force: true)
-            if model.selected?.url != nil { addressFocused = false }
+            if model.selected?.url != nil { addressFocused = false; model.focusPage() }
         }
         .onChange(of: model.focusAddressRequest) {
             if model.tabLayout == .vertical && !model.sidebarShown {
@@ -776,6 +777,27 @@ struct ContentView: View {
     }
 }
 
+/// Shortcuts that work besides the ones in the menus. macOS moves some menu shortcuts to other keys on
+/// non-US keyboards (⌘, becomes ⌘Ö on a Turkish one); the keys the tour and the command bar name work everywhere.
+private struct ExtraShortcuts: View {
+    let model: BrowserModel
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        ZStack {
+            Button("") { model.zoom(1) }
+                .keyboardShortcut("=", modifiers: .command, localization: .custom)
+            Button("") { openSettings() }
+                .keyboardShortcut(",", modifiers: .command, localization: .custom)
+            Button("") { model.splitCommand() }
+                .keyboardShortcut("=", modifiers: .control, localization: .custom)     // where "=" is itself typed with ⇧
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// ⌘F: find in page. Enter = next, ⇧Enter = previous, Esc = close.
 struct FindBar: View {
     @Bindable var model: BrowserModel
@@ -804,7 +826,8 @@ struct FindBar: View {
         .padding(.horizontal, 12)
         .frame(height: 34)
         .glassEffect(.regular, in: Capsule())
-        .onAppear { focused = true }
+        // Again a moment later: while the bar slides in, the page or the address bar can still hold the keyboard.
+        .onAppear { focused = true; DispatchQueue.main.async { focused = true } }
         .onChange(of: model.findFocusRequest) { focused = true }
     }
 }
@@ -865,6 +888,9 @@ struct LoginStrip: View {
 struct AskPanel: View {
     @Bindable var model: BrowserModel
     @FocusState private var focused: Bool
+    private var answerHeight = State(initialValue: CGFloat(20))
+
+    init(model: BrowserModel) { self.model = model }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -886,8 +912,9 @@ struct AskPanel: View {
                         .font(.system(size: 12.5))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answerHeight.wrappedValue = $0 }
                 }
-                .frame(maxHeight: 260)
+                .frame(height: min(260, answerHeight.wrappedValue))     // as tall as the answer, then it scrolls
             } else if model.askBusy {
                 Text("Reading the page…").font(.system(size: 12)).foregroundStyle(.secondary)
             }
@@ -971,8 +998,11 @@ struct OpacityPanel: View {
                 .font(.system(size: 12))
             Toggle("Remove tracking from links", isOn: $model.cleanLinksEnabled)
                 .font(.system(size: 12))
-            Button("Clear History") { model.history.clear() }
-                .controlSize(.small)
+            Button("Clear Browsing Data…") {
+                model.showOpacityPanel = false
+                DispatchQueue.main.async { model.askToClearData() }
+            }
+            .controlSize(.small)
             Toggle("Darken pages in Dark Mode", isOn: $model.forceDarkPages)
                 .font(.system(size: 12))
             Text("🌙 Night glass: toggle it with the moon button below. In Dark Mode the glass darkens too.")
@@ -1000,9 +1030,10 @@ struct OpacityPanel: View {
 /// One row in the vertical tab list.
 @MainActor
 func confirmDeleteVault() {
-    Vault.shared.loadIfNeeded()
+    Vault.shared.loadIfNeeded(byUser: true)
     let a = NSAlert()
-    a.messageText = L("Permanently delete \(Vault.shared.count) passwords from Cam?")
+    a.messageText = Vault.shared.loaded ? L("Permanently delete \(Vault.shared.count) passwords from Cam?")
+        : L("Permanently delete all saved passwords from Cam?")
     a.informativeText = L("This can't be undone. Your passwords in the Apple Passwords app aren't affected.")
     a.alertStyle = .warning
     a.addButton(withTitle: L("Delete"))
@@ -1119,6 +1150,9 @@ struct DownloadsList: View {
                         }
                         if d.state == .running {
                             ProgressView(value: d.progress).controlSize(.mini)
+                        } else {
+                            Text(d.state == .done ? L("Done. Click to show it in Finder.") : L("Download failed"))
+                                .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 16)
                         }
                     }
                     .contentShape(Rectangle())

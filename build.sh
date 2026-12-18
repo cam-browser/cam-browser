@@ -7,7 +7,7 @@
 #   CAM_SIGN_IDENTITY="Apple Development: Jane Doe (ABCDE12345)" ./build.sh
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${CAM_VERSION:-0.2.3}"
+VERSION="${CAM_VERSION:-0.2.4}"
 BUILD_NUMBER="${CAM_BUILD:-1}"
 
 swift build -c release
@@ -48,6 +48,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSAppleEventsUsageDescription</key><string>To save Magnet notes to the Notes app.</string>
   <key>NSDownloadsFolderUsageDescription</key><string>To save the files you download.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>A website you opened asked for this, often just by using video-call features. Cam itself never looks for devices on your network, and most sites work without it.</string>
   <key>NSCameraUsageDescription</key><string>Websites you allow (for example video calls) can use the camera.</string>
   <key>NSMicrophoneUsageDescription</key><string>Websites you allow can use the microphone for audio and video calls.</string>
   <key>NSAppTransportSecurity</key><dict>

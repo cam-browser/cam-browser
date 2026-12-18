@@ -90,20 +90,23 @@ extension BrowserModel {
 
     // MARK: clear browsing data
 
+    /// The dialog opens with what was cleared last time.
     func askToClearData() {
+        let saved = UserDefaults.standard.dictionary(forKey: "clearData") ?? [:]
         let a = NSAlert()
         a.messageText = L("Clear browsing data")
         a.informativeText = L("Favorites, saved passwords and downloaded files are kept.")
         let range = NSPopUpButton()
         range.addItems(withTitles: [L("Last hour"), L("Last 24 hours"), L("Last 7 days"), L("All time")])
+        range.selectItem(at: min(max(saved["range"] as? Int ?? 0, 0), range.numberOfItems - 1))
         func box(_ title: String, on: Bool) -> NSButton {
             let b = NSButton(checkboxWithTitle: title, target: nil, action: nil)
             b.state = on ? .on : .off
             return b
         }
-        let historyBox = box(L("History"), on: true)
-        let cookies = box(L("Cookies and site data (signs you out of sites)"), on: false)
-        let cache = box(L("Cached files"), on: true)
+        let historyBox = box(L("History"), on: saved["history"] as? Bool ?? true)
+        let cookies = box(L("Cookies and site data (signs you out of sites)"), on: saved["cookies"] as? Bool ?? false)
+        let cache = box(L("Cached files"), on: saved["cache"] as? Bool ?? true)
         let stack = NSStackView(views: [range, historyBox, cookies, cache])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -112,6 +115,8 @@ extension BrowserModel {
         a.addButton(withTitle: L("Clear"))
         a.addButton(withTitle: L("Cancel"))
         guard a.runModal() == .alertFirstButtonReturn else { return }
+        UserDefaults.standard.set(["range": range.indexOfSelectedItem, "history": historyBox.state == .on,
+                                   "cookies": cookies.state == .on, "cache": cache.state == .on] as [String: Any], forKey: "clearData")
         let hours: [Double?] = [1, 24, 24 * 7, nil]
         let since = hours[range.indexOfSelectedItem].map { Date().addingTimeInterval(-$0 * 3600) } ?? .distantPast
         if historyBox.state == .on {

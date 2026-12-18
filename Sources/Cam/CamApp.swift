@@ -150,6 +150,7 @@ struct CamApp: App {
                 Button("Show History") { model.historyOpen = true }
                     .keyboardShortcut("y")
                 Button("Clear Browsing Data…") { model.askToClearData() }
+                    .keyboardShortcut(.delete, modifiers: [.command, .shift])
                 Divider()
                 Button("Find in Page") { model.findOpen = true; model.findFocusRequest += 1 }
                     .keyboardShortcut("f")
@@ -160,8 +161,6 @@ struct CamApp: App {
                 Divider()
                 Button("Zoom In") { model.zoom(1) }
                     .keyboardShortcut("+")
-                Button("Zoom In ") { model.zoom(1) }
-                    .keyboardShortcut("=")
                 Button("Zoom Out") { model.zoom(-1) }
                     .keyboardShortcut("-")
                 Button("Actual Size") { model.zoom(nil) }

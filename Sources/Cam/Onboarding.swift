@@ -101,8 +101,8 @@ struct OnboardingView: View {
 
     private var importStep: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Form { ImportControls(model: model) }.formStyle(.grouped).frame(height: 200)
-            Text("Passwords and Safari need a separate step: Settings → Import.").font(.caption).foregroundStyle(.secondary)
+            Form { ImportControls(model: model) }.formStyle(.grouped).frame(height: SettingsDraft.shared.importBlocked ? 300 : 200)
+            Text("Passwords come later: Settings → Import.").font(.caption).foregroundStyle(.secondary)
             HStack {
                 if model.isDefaultBrowser {
                     Label("Cam is your default browser", systemImage: "checkmark.seal.fill").foregroundStyle(.green)

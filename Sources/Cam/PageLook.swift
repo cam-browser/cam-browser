@@ -315,6 +315,17 @@ enum PageLook {
           `[data-cam-glass=frost]{background-color:${rgb(page, .55)}!important;-webkit-backdrop-filter:blur(28px) saturate(1.6)!important;backdrop-filter:blur(28px) saturate(1.6)!important}` +
           `[data-cam-glass=soft]{background-color:${rgb(page, .6)}!important}` +
           `[data-cam-glass=heal]{background-color:${rgb(page, .88)}!important}`;
+        // Something drawn over other page content (a sign-up sheet, a cookie notice, a menu), dialog role or not:
+        // it keeps the site's own colours, or the page behind would show through it while its backdrop stays.
+        const floats = el => { const r = el.getBoundingClientRect();
+          if (r.width * r.height < 2000 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) return false;
+          const list = document.elementsFromPoint(Math.min(vw - 1, Math.max(0, r.left + r.width / 2)), Math.min(vh - 1, Math.max(0, r.top + r.height / 2)));
+          const i = list.indexOf(el); if (i < 0) return false;
+          for (const e of list.slice(i + 1)) { if (e === de || e === body) break; if (!e.contains(el)) return true; }
+          return false; };
+        const floating = el => { for (let a = el; a && a !== body; a = a.parentElement) {
+            const p = getComputedStyle(a).position;
+            if ((p === 'fixed' || p === 'absolute') && a.dataset.camGlass !== 'frost' && floats(a)) return true; } return false; };
         // 2. Mark: page-coloured surfaces turn clear a layer at a time; pinned bars frost; small cards stay soft.
         let clear = 0, frost = 0, soft = 0;
         for (let pass = 0; pass < 6; pass++) { let changed = false;
@@ -323,6 +334,7 @@ enum PageLook {
             const r = s.el.getBoundingClientRect(), cs = getComputedStyle(s.el);
             const pinned = cs.position === 'fixed' || cs.position === 'sticky';
             if (pinned && r.width >= vw * .5 && r.height < vh * .3) { s.el.dataset.camGlass = 'frost'; frost++; }
+            else if (floating(s.el)) { s.el.dataset.camGlass = 'float'; }
             else if (r.width * r.height >= vw * vh * .12 || r.width >= vw * .6) { s.el.dataset.camGlass = 'clear'; clear++; }
             else { s.el.dataset.camGlass = 'soft'; soft++; }
             changed = true; }
@@ -349,42 +361,105 @@ enum PageLook {
         const glassLo = mix(page, fill, CFG.lo), glassHi = mix(page, fill, CFG.hi);
         G.inks = new Map(); G.fixed = 0; G.healed = 0;
         // Text on a picture, a gradient or a video (also a caption laid over a photo next to it) keeps the site's ink.
+        // Painted layers (photo, gradient, video, filled box). Text over one that isn't its ancestor (a
+        // positioned backdrop, a slide behind a caption) was made for that layer, not for the glass: its ink
+        // stays. Found by geometry, not elementsFromPoint: backdrop layers are often pointer-events: none.
+        G.layers = [];
+        const layered = el => {
+          const r = el.getBoundingClientRect(); if (!r.width || !r.height) return false;
+          const x = r.left + r.width / 2 + scrollX, y = r.top + Math.min(r.height / 2, 12) + scrollY;
+          for (const [L, q] of G.layers)
+            if (L.isConnected && x >= q.left && x <= q.right && y >= q.top && y <= q.bottom && !L.contains(el) && !el.contains(L)) return true;
+          return false;
+        };
+        G.orig = new WeakMap();                 // the site's own ink of every element Glass Mode re-inked
+        const setInk = (el, f, fg) => { if (!G.orig.has(el)) G.orig.set(el, fg); const key = rgb(f, fg[3]); let id = G.inks.get(key);
+          if (id === undefined) { id = G.inks.size; G.inks.set(key, id); } el.setAttribute('data-cam-ink', id); };
+        const writeInk = () => { let s = ''; for (const [key, id] of G.inks) s += `[data-cam-ink="${id}"]{color:${key}!important}`; ink.textContent = s; };
+        const addLayer = el => { const q = el.getBoundingClientRect(); if (q.width * q.height > 4000) G.layers.push([el, {left: q.left + scrollX, right: q.right + scrollX, top: q.top + scrollY, bottom: q.bottom + scrollY}]); };
         const heal = root => {
+          const cands = [];
           const stack = [[root, [glassLo, glassHi], false, false]];
           while (stack.length) {
             const [el, bgs, pic, overMedia] = stack.pop();
-            if (MEDIA.test(el.tagName)) continue;
+            if (MEDIA.test(el.tagName)) { addLayer(el); continue; }
             if (el.matches(POP) && el !== root) continue;           // dialogs, menus, popovers keep their own colours
             const cs = getComputedStyle(el);
+            if (el !== body && (el.dataset.camGlass === 'float' || ((cs.position === 'fixed' || cs.position === 'absolute') && el.dataset.camGlass !== 'frost' && floats(el)))) continue;
             const painted = cs.backgroundImage !== 'none';
             let under = bgs, onPic = pic || painted || (overMedia && (cs.position === 'absolute' || cs.position === 'fixed'));
             const c = rgba(cs.backgroundColor);
+            if (painted || (c && c[3] > .5 && el !== body)) addLayer(el);
             if (c && c[3] > .02) { under = c[3] >= .98 ? [c.slice(0, 3)] : bgs.map(b => mix(c, c[3], b)); if (c[3] >= .98 && !painted) onPic = false; }
             if (!onPic && hasText(el) && cs.visibility !== 'hidden') {
               const fg = rgba(cs.color);
               if (fg) { const orig = fg.slice(0, 3), f = fixInk(orig, under, parseFloat(cs.fontSize) < 13 ? 5.2 : 4.8);
-                if (!f) { const s = el.closest('[data-cam-glass=clear],[data-cam-glass=soft]') || el; s.dataset.camGlass = 'heal'; G.healed++; }
-                else if (f !== orig) { const key = rgb(f, fg[3]); let id = G.inks.get(key);
-                  if (id === undefined) { id = G.inks.size; G.inks.set(key, id); }
-                  el.setAttribute('data-cam-ink', id); G.fixed++; } } }
+                if (!f || f !== orig) cands.push([el, f, fg]); } }
             let media = false;
             for (let k = el.firstElementChild; k; k = k.nextElementSibling)
               if (/^(IMG|PICTURE|VIDEO|CANVAS)$/.test(k.tagName) && k.offsetWidth * k.offsetHeight > 4000) { media = true; break; }
             for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic, media]);
           }
-          let s = ''; for (const [key, id] of G.inks) s += `[data-cam-ink="${id}"]{color:${key}!important}`;
-          ink.textContent = s;
+          for (const [el, f, fg] of cands) {
+            if (layered(el)) continue;
+            if (!f) { const s = el.closest('[data-cam-glass=clear],[data-cam-glass=soft]') || el; s.dataset.camGlass = 'heal'; G.healed++; }
+            else { setInk(el, f, fg); G.fixed++; }
+          }
+          writeInk();
         };
         heal(body);
         if (G.healed) heal(body);           // surfaces given back their colour: check their text once more
         G.ms = Math.round(performance.now() - t0);
         post({kind: 'glass', host: location.hostname, page, fill: G.fill, clear, frost, soft, fixed: G.fixed, healed: G.healed, ms: G.ms});
+        // 5. Check with real pixels (done by Cam: it renders the page, reads each line's real background over the
+        // darkest and lightest glass, and sends back the lines that still read badly). Only numbers leave the page.
+        G.boxes = keep => { if (keep && G.chk) return {lo: glassLo, hi: glassHi, boxes: keep.map(i => { const el = G.chk[i]; if (!el || !el.isConnected) return null;
+              const nd = [...el.childNodes].find(n => n.nodeType === 3 && n.data.trim().length > 1); if (!nd) return null;
+              const rg = document.createRange(); rg.selectNodeContents(nd); const r = rg.getClientRects()[0]; if (!r) return null;
+              const c = rgba(getComputedStyle(el).color); if (!c) return null;
+              return [i, r.left, r.top, r.width, r.height, c[0], c[1], c[2], parseFloat(getComputedStyle(el).fontSize) < 13 ? 1 : 0]; }).filter(Boolean)};
+          G.chk = []; const out = []; const seen = new Set();
+          const w = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+          while (out.length < 400 && w.nextNode()) { const nd = w.currentNode; if (nd.data.trim().length < 2) continue;
+            const el = nd.parentElement; if (!el || seen.has(el) || MEDIA.test(el.tagName) || el.closest('svg')) continue;
+            const rg = document.createRange(); rg.selectNodeContents(nd); const r = rg.getClientRects()[0];
+            if (!r || r.width < 4 || r.height < 6 || r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) continue;
+            const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || +cs.opacity < .2) continue;
+            const c = rgba(cs.color); if (!c || c[3] < .5) continue;
+            seen.add(el); out.push([G.chk.length, r.left, r.top, r.width, r.height, c[0], c[1], c[2], parseFloat(cs.fontSize) < 13 ? 1 : 0]); G.chk.push(el); }
+          return {lo: glassLo, hi: glassHi, boxes: out}; };
+        // Lines that failed: a new ink for their real background, else the surface's colour back, but only where
+        // that colour reads with the line's ink. Every change is remembered; `verify` undoes any that didn't help.
+        G.fix = list => { let fixed = 0, healed = 0; G.changes = new Map();
+          const healBgs = [mix(page, .88, glassLo), mix(page, .88, glassHi)];
+          for (const [i, bgs, glassy, cr] of list) { const el = G.chk && G.chk[i]; if (!el || !el.isConnected) continue;
+            if (!glassy && !el.hasAttribute('data-cam-ink')) continue;      // the site's own colours, not ours to change
+            const fg = G.orig.get(el) || rgba(getComputedStyle(el).color); if (!fg) continue;
+            const goal = parseFloat(getComputedStyle(el).fontSize) < 13 ? 5.2 : 4.8;
+            const ch = {cr, ink: el.getAttribute('data-cam-ink'), surf: null, glass: null};
+            const f = fixInk(fg.slice(0, 3), bgs, goal);
+            if (f) { setInk(el, f, fg); fixed++; G.changes.set(i, ch); continue; }
+            const surf = el.closest('[data-cam-glass=clear],[data-cam-glass=soft],[data-cam-glass=frost]');
+            if (surf && fixInk(fg.slice(0, 3), healBgs, 4.5)) { ch.surf = surf; ch.glass = surf.dataset.camGlass; surf.dataset.camGlass = 'heal'; healed++; G.changes.set(i, ch); } }
+          writeInk(); return {fixed, healed}; };
+        // Second look at the changed lines: [index, contrast now]. Anything not better goes back as it was.
+        G.verify = list => { let back = 0;
+          for (const [i, cr] of list) { const ch = G.changes && G.changes.get(i), el = G.chk[i]; if (!ch || !el) continue;
+            if (cr >= Math.max(4.5, ch.cr) || cr > ch.cr + .3) continue;
+            if (ch.ink == null) el.removeAttribute('data-cam-ink'); else el.setAttribute('data-cam-ink', ch.ink);
+            if (ch.surf) ch.surf.dataset.camGlass = ch.glass; back++; }
+          writeInk(); return {back}; };
+        const askCheck = () => post({kind: 'glassCheck'});
+        if (!globalThis.__camGlassScroll) { let t = 0; globalThis.__camGlassScroll = true;
+          addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => { const g = globalThis.__camGlass; if (g && g.on && g.askCheck) g.askCheck(); }, 400); }, {passive: true}); }
+        G.askCheck = askCheck;
         // Content that arrives later: same checks, a frame at a time. A new page in a web app: start over.
         let queue = new Set(), timer = 0, href = location.href;
         const flush = () => { timer = 0;
           if (location.href !== href) { href = location.href; queue.clear(); G.run(); return; }
           const items = [...queue]; queue = new Set();
           for (const el of items) if (el.isConnected) heal(el);
+          askCheck();
         };
         G.observer = new MutationObserver(list => {
           for (const m of list) m.addedNodes.forEach(x => { if (x.nodeType === 1 && !x.id?.startsWith('cam-glass')) queue.add(x); });
@@ -467,8 +542,165 @@ final class LookMessageHandler: NSObject, WKScriptMessageHandler {
                 tab.glassPageColor = NSColor(srgbRed: p[0] / 255, green: p[1] / 255, blue: p[2] / 255, alpha: 1)
                 tab.pageColor = tab.glassPageColor
                 tab.lookReport["glass"] = m
+                GlassCheck.schedule(tab, after: 0.35)
+            case "glassCheck":
+                if tab.glassOn { GlassCheck.schedule(tab, after: 0.2) }
             default: break
             }
+        }
+    }
+}
+
+/// Glass Mode's last step: checks every visible line of text with real pixels. Cam renders the page (its own web view
+/// only, in memory, never saved or sent), reads the background under each line over the darkest and the lightest the
+/// glass can be, and hands the lines under 4.5:1 back to the page script (`__camGlass.fix`): a new ink, else the
+/// surface's own colour back. A second look reverts whatever still fails, so Glass Mode never leaves text worse than
+/// the site drew it. Skipped in private tabs and on pages the vault filled.
+@MainActor enum GlassCheck {
+    private static var waiting = Set<ObjectIdentifier>()
+    private static var busy = Set<ObjectIdentifier>()
+
+    static func schedule(_ tab: Tab, after delay: Double) {
+        let id = ObjectIdentifier(tab)
+        guard !waiting.contains(id) else { return }
+        waiting.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak tab] in
+            MainActor.assumeIsolated {
+                waiting.remove(id)
+                guard let tab else { return }
+                if busy.contains(id) { schedule(tab, after: 0.3) } else { run(tab, round: 0, started: CACurrentMediaTime()) }
+            }
+        }
+    }
+
+    private static func run(_ tab: Tab, round: Int, started: CFTimeInterval, keep: [Int] = []) {
+        let id = ObjectIdentifier(tab), wv = tab.webView
+        guard tab.glassOn, !tab.isPrivate, !tab.vaultFilledSinceNav, wv.window != nil, wv.bounds.width > 50 else { busy.remove(id); return }
+        busy.insert(id)
+        let ask = "const g = globalThis.__camGlass; return g && g.on && g.boxes ? JSON.stringify(g.boxes(keep.length ? keep : null)) : null"
+        wv.callAsyncJavaScript(ask, arguments: ["keep": keep], in: nil, in: Login.world) { result in
+            MainActor.assumeIsolated {
+                guard case .success(let v) = result, let text = v as? String,
+                      let j = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+                      let boxes = j["boxes"] as? [[Double]], let lo = j["lo"] as? [Double], let hi = j["hi"] as? [Double],
+                      lo.count >= 3, hi.count >= 3, !boxes.isEmpty else { busy.remove(id); return }
+                let cfg = WKSnapshotConfiguration()
+                cfg.afterScreenUpdates = true
+                cfg.snapshotWidth = NSNumber(value: Double(wv.bounds.width))
+                wv.takeSnapshot(with: cfg) { image, _ in
+                    MainActor.assumeIsolated {
+                        guard tab.glassOn, let image, let px = Pixels(image) else { busy.remove(id); return }
+                        let scale = Double(px.width) / Double(wv.bounds.width) * Double(wv.pageZoom)
+                        let lines = boxes.compactMap { b in measure(b, px, scale, lo, hi).map { (Int(b[0]), $0) } }
+                        @MainActor func report(_ add: [String: Any]) {
+                            var r = tab.lookReport["check"] as? [String: Any] ?? [:]
+                            if round == 0 { r = ["lines": boxes.count, "failed": lines.filter { $0.1.cr < 4.5 }.count] }
+                            else { r["left"] = lines.filter { $0.1.cr < 4.5 }.count }
+                            r["ms"] = Int((CACurrentMediaTime() - started) * 1000)
+                            for (k, v) in add { r[k] = (r[k] as? Int ?? 0) + (v as? Int ?? 0) }
+                            tab.lookReport["check"] = r
+                        }
+                        func call(_ js: String, _ args: [String: Any], then: @escaping @MainActor ([String: Any]) -> Void) {
+                            wv.callAsyncJavaScript(js, arguments: args, in: nil, in: Login.world) { r in
+                                MainActor.assumeIsolated {
+                                    var d: [String: Any] = [:]
+                                    if case .success(let v) = r, let t = v as? String,
+                                       let o = (try? JSONSerialization.jsonObject(with: Data(t.utf8))) as? [String: Any] { d = o }
+                                    then(d)
+                                }
+                            }
+                        }
+                        if round == 0 {
+                            let fails: [[Any]] = lines.filter { $0.1.cr < 4.5 }.map { [$0.0, $0.1.bgs, $0.1.glassy, $0.1.cr] }
+                            guard !fails.isEmpty else { report([:]); busy.remove(id); return }
+                            call("const g = globalThis.__camGlass; return JSON.stringify(g && g.fix ? g.fix(list) : {})", ["list": fails]) { d in
+                                report(d)
+                                let changed = fails.compactMap { $0.first as? Int }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                    MainActor.assumeIsolated { run(tab, round: 1, started: started, keep: changed) }
+                                }
+                            }
+                        } else {
+                            let now: [[Any]] = lines.map { [$0.0, $0.1.cr] }
+                            call("const g = globalThis.__camGlass; return JSON.stringify(g && g.verify ? g.verify(list) : {})", ["list": now]) { d in
+                                report(d); busy.remove(id)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    struct Line { let cr: Double; let bgs: [[Double]]; let glassy: Bool }
+
+    /// One line: [index, x, y, w, h, r, g, b, small] in CSS pixels. Its worst contrast over the darkest and the lightest
+    /// glass, the background behind it on each, and whether the glass shows through there at all.
+    private static func measure(_ b: [Double], _ px: Pixels, _ scale: Double, _ lo: [Double], _ hi: [Double]) -> Line? {
+        guard b.count >= 9 else { return nil }
+        let x0 = max(0, Int(b[1] * scale)), y0 = max(0, Int(b[2] * scale))
+        let x1 = min(px.width, Int((b[1] + b[3]) * scale)), y1 = min(px.height, Int((b[2] + b[4]) * scale))
+        guard x1 - x0 >= 3, y1 - y0 >= 3 else { return nil }
+        let ink = [b[5], b[6], b[7]]
+        let step = max(1, Int(sqrt(Double((x1 - x0) * (y1 - y0)) / 24)))
+        var worst = Double.infinity, bgs: [[Double]] = [], glassy = false
+        for g in [lo, hi] {
+            var samples: [(dist: Double, cr: Double, c: [Double])] = []
+            var y = y0
+            while y < y1 {
+                var x = x0
+                while x < x1 {
+                    let (r, gg, bb, a) = px.at(x, y)
+                    let c = [r + g[0] * (1 - a), gg + g[1] * (1 - a), bb + g[2] * (1 - a)]
+                    if a < 0.98 { glassy = true }
+                    let d = abs(c[0] - ink[0]) + abs(c[1] - ink[1]) + abs(c[2] - ink[2])
+                    samples.append((d, contrast(c, ink), c))
+                    x += step
+                }
+                y += step
+            }
+            guard samples.count >= 6 else { return nil }
+            samples.sort { $0.dist > $1.dist }
+            var far = Array(samples.prefix(samples.count / 2))
+            far.sort { $0.cr < $1.cr }
+            let pick = far[far.count / 5]
+            worst = min(worst, pick.cr)
+            bgs.append(pick.c.map { $0.rounded() })
+        }
+        return Line(cr: (worst * 10).rounded() / 10, bgs: bgs, glassy: glassy)
+    }
+
+    private static func contrast(_ a: [Double], _ b: [Double]) -> Double {
+        func lum(_ c: [Double]) -> Double {
+            func ch(_ v: Double) -> Double { let s = v / 255; return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4) }
+            return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2])
+        }
+        let (l1, l2) = (lum(a), lum(b))
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    /// The snapshot as premultiplied sRGB bytes.
+    struct Pixels {
+        let width: Int, height: Int
+        private let data: [UInt8]
+        init?(_ image: NSImage) {
+            guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+            let w = cg.width, h = cg.height
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            let ok = bytes.withUnsafeMutableBytes { buf -> Bool in
+                guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return true
+            }
+            guard ok else { return nil }
+            width = w; height = h; data = bytes
+        }
+        /// Premultiplied colour (0–255) and alpha (0–1) at a point, from the top left.
+        func at(_ x: Int, _ y: Int) -> (Double, Double, Double, Double) {
+            let i = (y * width + x) * 4
+            return (Double(data[i]), Double(data[i + 1]), Double(data[i + 2]), Double(data[i + 3]) / 255)
         }
     }
 }

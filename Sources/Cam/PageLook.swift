@@ -231,7 +231,7 @@ enum PageLook {
     /// Frosted (not clear) glass on purpose: with clear glass, windows behind Cam could be read through a page.
     static var lightGlass = GlassConfig(fill: 0.1, lo: [190, 190, 190], hi: [255, 255, 255])     // light app, light page
     static var lightAppDarkPage = GlassConfig(fill: 0.3, lo: [120, 120, 120], hi: [165, 165, 166])
-    static var darkGlass = GlassConfig(fill: 0.25, lo: [45, 45, 47], hi: [150, 150, 152])         // dark app, dark page
+    static var darkGlass = GlassConfig(fill: 0.25, lo: [55, 55, 57], hi: [140, 140, 142])         // dark app, dark page (measured 62–133)
     static var darkAppLightPage = GlassConfig(fill: 0.1, lo: [165, 165, 165], hi: [225, 225, 226])
     /// The pair for the app's appearance: for a light page, for a dark page (the script picks by the page's colour).
     static func glassConfigs(appDark: Bool) -> (light: GlassConfig, dark: GlassConfig) {
@@ -317,6 +317,7 @@ enum PageLook {
           `[data-cam-glass=heal]{background-color:${rgb(page, .88)}!important}`;
         // Something drawn over other page content (a sign-up sheet, a cookie notice, a menu), dialog role or not:
         // it keeps the site's own colours, or the page behind would show through it while its backdrop stays.
+        const FIELD = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true],[role=textbox],[role=searchbox],[role=combobox]';
         const floats = el => { const r = el.getBoundingClientRect();
           if (r.width * r.height < 2000 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) return false;
           const list = document.elementsFromPoint(Math.min(vw - 1, Math.max(0, r.left + r.width / 2)), Math.min(vh - 1, Math.max(0, r.top + r.height / 2)));
@@ -335,6 +336,8 @@ enum PageLook {
             const pinned = cs.position === 'fixed' || cs.position === 'sticky';
             if (pinned && r.width >= vw * .5 && r.height < vh * .3) { s.el.dataset.camGlass = 'frost'; frost++; }
             else if (floating(s.el)) { s.el.dataset.camGlass = 'float'; }
+            // A field you type in keeps its own fill: placeholder and typed text were drawn for it.
+            else if (r.width * r.height < vw * vh * .12 && (s.el.matches(FIELD) || s.el.querySelector(FIELD))) { s.el.dataset.camGlass = 'site'; }
             else if (r.width * r.height >= vw * vh * .12 || r.width >= vw * .6) { s.el.dataset.camGlass = 'clear'; clear++; }
             else { s.el.dataset.camGlass = 'soft'; soft++; }
             changed = true; }
@@ -358,7 +361,9 @@ enum PageLook {
         G.fill = +fill.toFixed(2);
         post({kind: 'glassFill', fill: G.fill});
         // 3–4. Check every line of text against the darkest and lightest the glass can be, and fix the ink if needed.
-        const glassLo = mix(page, fill, CFG.lo), glassHi = mix(page, fill, CFG.hi);
+        let glassLo = mix(page, fill, CFG.lo), glassHi = mix(page, fill, CFG.hi);
+        // More of the page's colour on the glass (asked by the pixel check when text on the page itself can't be fixed).
+        G.setFill = f => { G.fill = +f.toFixed(2); glassLo = mix(page, G.fill, CFG.lo); glassHi = mix(page, G.fill, CFG.hi); };
         G.inks = new Map(); G.fixed = 0; G.healed = 0;
         // Text on a picture, a gradient or a video (also a caption laid over a photo next to it) keeps the site's ink.
         // Painted layers (photo, gradient, video, filled box). Text over one that isn't its ancestor (a
@@ -430,7 +435,7 @@ enum PageLook {
           return {lo: glassLo, hi: glassHi, boxes: out}; };
         // Lines that failed: a new ink for their real background, else the surface's colour back, but only where
         // that colour reads with the line's ink. Every change is remembered; `verify` undoes any that didn't help.
-        G.fix = list => { let fixed = 0, healed = 0; G.changes = new Map();
+        G.fix = list => { let fixed = 0, healed = 0, bare = 0, restored = 0; G.changes = new Map();
           const healBgs = [mix(page, .88, glassLo), mix(page, .88, glassHi)];
           for (const [i, bgs, glassy, cr] of list) { const el = G.chk && G.chk[i]; if (!el || !el.isConnected) continue;
             if (!glassy && !el.hasAttribute('data-cam-ink')) continue;      // the site's own colours, not ours to change
@@ -440,14 +445,18 @@ enum PageLook {
             const f = fixInk(fg.slice(0, 3), bgs, goal);
             if (f) { setInk(el, f, fg); fixed++; G.changes.set(i, ch); continue; }
             const surf = el.closest('[data-cam-glass=clear],[data-cam-glass=soft],[data-cam-glass=frost]');
-            if (surf && fixInk(fg.slice(0, 3), healBgs, 4.5)) { ch.surf = surf; ch.glass = surf.dataset.camGlass; surf.dataset.camGlass = 'heal'; healed++; G.changes.set(i, ch); } }
-          writeInk(); return {fixed, healed}; };
-        // Second look at the changed lines: [index, contrast now]. Anything not better goes back as it was.
+            if (surf && fixInk(fg.slice(0, 3), healBgs, 4.5)) { ch.surf = surf; ch.glass = surf.dataset.camGlass; surf.dataset.camGlass = 'heal'; healed++; G.changes.set(i, ch); }
+            else if (surf) { ch.surf = surf; ch.glass = surf.dataset.camGlass; surf.dataset.camGlass = 'site'; restored++; G.changes.set(i, ch); }   // as the site drew it
+            else if (glassy) bare++; }                                   // on the page itself: only more fill helps
+          writeInk(); return {fixed, healed, bare, restored}; };
+        // Second look at the changed lines: [index, contrast now]. Anything not better goes back to the site's own look.
         G.verify = list => { let back = 0;
           for (const [i, cr] of list) { const ch = G.changes && G.changes.get(i), el = G.chk[i]; if (!ch || !el) continue;
             if (cr >= Math.max(4.5, ch.cr) || cr > ch.cr + .3) continue;
-            if (ch.ink == null) el.removeAttribute('data-cam-ink'); else el.setAttribute('data-cam-ink', ch.ink);
-            if (ch.surf) ch.surf.dataset.camGlass = ch.glass; back++; }
+            // Not better: this line and its surface go back to how the site drew them (not to an earlier guess).
+            el.removeAttribute('data-cam-ink');
+            const surf = ch.surf || el.closest('[data-cam-glass=clear],[data-cam-glass=soft],[data-cam-glass=frost],[data-cam-glass=heal]');
+            if (surf) surf.dataset.camGlass = 'site'; back++; }
           writeInk(); return {back}; };
         const askCheck = () => post({kind: 'glassCheck'});
         if (!globalThis.__camGlassScroll) { let t = 0; globalThis.__camGlassScroll = true;
@@ -573,7 +582,7 @@ final class LookMessageHandler: NSObject, WKScriptMessageHandler {
         }
     }
 
-    private static func run(_ tab: Tab, round: Int, started: CFTimeInterval, keep: [Int] = []) {
+    private static func run(_ tab: Tab, round: Int, started: CFTimeInterval, keep: [Int] = [], raised: Int = 0) {
         let id = ObjectIdentifier(tab), wv = tab.webView
         guard tab.glassOn, !tab.isPrivate, !tab.vaultFilledSinceNav, wv.window != nil, wv.bounds.width > 50 else { busy.remove(id); return }
         busy.insert(id)
@@ -615,6 +624,18 @@ final class LookMessageHandler: NSObject, WKScriptMessageHandler {
                             guard !fails.isEmpty else { report([:]); busy.remove(id); return }
                             call("const g = globalThis.__camGlass; return JSON.stringify(g && g.fix ? g.fix(list) : {})", ["list": fails]) { d in
                                 report(d)
+                                // Text on the page itself that no ink can save: more of the page's colour on the glass, look again.
+                                if (d["bare"] as? Int ?? 0) >= 2, raised < 3, let f = tab.glassFill, f < 0.85 {
+                                    let nf = min(0.9, f + 0.15)
+                                    tab.glassFill = nf
+                                    var r = tab.lookReport["check"] as? [String: Any] ?? [:]; r["fill"] = nf; tab.lookReport["check"] = r
+                                    call("const g = globalThis.__camGlass; if (g && g.setFill) g.setFill(f); return '{}'", ["f": nf]) { _ in
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                            MainActor.assumeIsolated { run(tab, round: 0, started: started, raised: raised + 1) }
+                                        }
+                                    }
+                                    return
+                                }
                                 let changed = fails.compactMap { $0.first as? Int }
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                                     MainActor.assumeIsolated { run(tab, round: 1, started: started, keep: changed) }

@@ -237,6 +237,10 @@ enum PageLook {
         var (l, d) = appDark ? (darkAppLightPage, darkGlass) : (lightGlass, lightAppDarkPage)
         let r = windowGlassRange(appDark: appDark, opacity: opacity)
         l.lo = r.lo; l.hi = r.hi; d.lo = r.lo; d.hi = r.hi
+        // The clearer the window's glass, the more of what's behind the window comes through as it is (a dark photo
+        // under a light page): the page's own tone washes over it more, from the default setting down to fully clear.
+        let floor = 0.4 * (1 - min(1, max(0, opacity) / 0.5))
+        l.fill = max(l.fill, floor); d.fill = max(d.fill, floor)
         return (l, d)
     }
     /// The darkest and lightest the window's glass looks at the user's glass setting (0 clear … 1 solid), over black and
@@ -245,7 +249,8 @@ enum PageLook {
         let o = min(1, max(0, opacity))
         let lo = appDark ? 47 + 37 * o : 127 + 128 * o
         let hi = appDark ? 201 - 117 * o : 255
-        let a = max(0, lo - 6), b = min(255, hi + 6)
+        let margin = 6 + 30 * (1 - min(1, o / 0.5))          // clear glass follows the picture behind it more closely
+        let a = max(0, lo - margin), b = min(255, hi + margin)
         return ([a, a, a + 2], [b, b, min(255, b + 1)])
     }
 

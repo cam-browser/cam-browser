@@ -1280,6 +1280,8 @@ struct WebViewHost: NSViewRepresentable {
 /// washed with the page's own colour, so text keeps its contrast whatever is behind the window.
 final class GlassBacking: NSView {
     static var style: NSGlassEffectView.Style = .regular
+    /// false: no glass of its own, only the wash: the page sits straight on the window's glass, like the sidebar.
+    static var ownGlass = false
     private let glass = NSGlassEffectView()
     private let wash = NSView()
     override init(frame: NSRect) {
@@ -1287,9 +1289,10 @@ final class GlassBacking: NSView {
         glass.style = Self.style
         glass.cornerRadius = 0
         wash.wantsLayer = true
-        glass.contentView = wash
         glass.frame = bounds; glass.autoresizingMask = [.width, .height]
+        wash.frame = bounds; wash.autoresizingMask = [.width, .height]
         addSubview(glass)
+        addSubview(wash)
     }
     required init?(coder: NSCoder) { nil }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -1297,6 +1300,7 @@ final class GlassBacking: NSView {
         isHidden = color == nil
         guard let color else { return }
         if glass.style != Self.style { glass.style = Self.style }
+        glass.isHidden = !Self.ownGlass
         // The glass follows the page, not the app: a dark site gets dark frosted glass even in Light Mode.
         let dark = GlassColor.luminance(color) < 0.25
         let want = NSAppearance(named: dark ? .darkAqua : .aqua)

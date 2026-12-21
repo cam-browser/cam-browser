@@ -225,14 +225,13 @@ enum PageLook {
     /// Glass Mode's settings for the page: how much of the page's own colour stays on the glass (`fill`), the darkest and
     /// lightest the glass can look behind it (`lo`, `hi`), and site polish rules.
     struct GlassConfig { var fill: Double; var lo: [Double]; var hi: [Double] }
-    /// `lo`/`hi`: the darkest and lightest the frosted glass behind a clear page looks over pure black and pure white
-    /// pictures behind the window (window glass 0–50 %), measured on macOS 27.3 with a little margin. The glass behind the
-    /// page follows the page (dark site → dark glass), the window around it follows the app, so there are four cases.
-    /// Frosted (not clear) glass on purpose: with clear glass, windows behind Cam could be read through a page.
-    static var lightGlass = GlassConfig(fill: 0.1, lo: [190, 190, 190], hi: [255, 255, 255])     // light app, light page
-    static var lightAppDarkPage = GlassConfig(fill: 0.3, lo: [120, 120, 120], hi: [165, 165, 166])
-    static var darkGlass = GlassConfig(fill: 0.25, lo: [55, 55, 57], hi: [140, 140, 142])         // dark app, dark page (measured 62–133)
-    static var darkAppLightPage = GlassConfig(fill: 0.1, lo: [165, 165, 165], hi: [225, 225, 226])
+    /// `lo`/`hi`: the darkest and lightest the window's glass looks behind a clear page, over pure black and pure white
+    /// behind the window (Cam's default glass), measured on macOS 27.3. The page sits straight on the window's glass,
+    /// the same glass as the sidebar, with a wash of the page's own tone over it (`fill`, raised when text needs it).
+    static var lightGlass = GlassConfig(fill: 0.1, lo: [192, 192, 192], hi: [255, 255, 255])       // light app, light page
+    static var lightAppDarkPage = GlassConfig(fill: 0.35, lo: [192, 192, 192], hi: [255, 255, 255])
+    static var darkGlass = GlassConfig(fill: 0.2, lo: [60, 60, 62], hi: [150, 150, 152])            // dark app, dark page
+    static var darkAppLightPage = GlassConfig(fill: 0.35, lo: [60, 60, 62], hi: [150, 150, 152])
     /// The pair for the app's appearance: for a light page, for a dark page (the script picks by the page's colour).
     static func glassConfigs(appDark: Bool) -> (light: GlassConfig, dark: GlassConfig) {
         appDark ? (darkAppLightPage, darkGlass) : (lightGlass, lightAppDarkPage)
@@ -279,7 +278,7 @@ enum PageLook {
       const K = globalThis.__cam; if (!K) return;
       if (!globalThis.__camGlassWanted && !\#(now)) return;
       globalThis.__camGlassWanted = true;
-      const {rgba, toLab, toRgb, Y, CR, mix, same, fixInk, MEDIA, POP, hasText, imageBg, post} = K;
+      const {rgba, toLab, toRgb, Y, CR, chroma, mix, same, fixInk, MEDIA, POP, hasText, imageBg, post} = K;
       const prev = globalThis.__camGlass; if (prev) prev.undo(true);
       const G = globalThis.__camGlass = {on: true, observer: null};
       const de = document.documentElement;
@@ -309,14 +308,10 @@ enum PageLook {
         const CFG = Y(page) < .25 ? CFGS.D : CFGS.L;           // dark page → dark glass behind it
         const host = location.hostname.replace(/^www\./, '');
         const polish = [...POLISH].filter(([k]) => host === k || host.endsWith('.' + k)).map(([, v]) => v).join('');
-        const P = rgb(page);
-        marks.textContent = polish +
-          '[data-cam-glass=clear]{background-color:transparent!important}' +
-          `[data-cam-glass=frost]{background-color:${rgb(page, .55)}!important;-webkit-backdrop-filter:blur(28px) saturate(1.6)!important;backdrop-filter:blur(28px) saturate(1.6)!important}` +
-          `[data-cam-glass=soft]{background-color:${rgb(page, .6)}!important}` +
-          `[data-cam-glass=heal]{background-color:${rgb(page, .88)}!important}`;
-        // Something drawn over other page content (a sign-up sheet, a cookie notice, a menu), dialog role or not:
-        // it keeps the site's own colours, or the page behind would show through it while its backdrop stays.
+        // 2. Glass, layer by layer, like a widget on the desktop: one glass under everything, every flat surface of the
+        // site (page, columns, cards, bars, menus) a pane of it. The page itself goes clear; bigger panes stay faint,
+        // smaller ones a little denser, things that float over others denser still and frosted, fields solid enough
+        // to type in. Photos, gradients, video and small coloured controls (brand buttons, badges) stay as drawn.
         const FIELD = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true],[role=textbox],[role=searchbox],[role=combobox]';
         const floats = el => { const r = el.getBoundingClientRect();
           if (r.width * r.height < 2000 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) return false;
@@ -324,29 +319,31 @@ enum PageLook {
           const i = list.indexOf(el); if (i < 0) return false;
           for (const e of list.slice(i + 1)) { if (e === de || e === body) break; if (!e.contains(el)) return true; }
           return false; };
-        const floating = el => { for (let a = el; a && a !== body; a = a.parentElement) {
-            const p = getComputedStyle(a).position;
-            if ((p === 'fixed' || p === 'absolute') && a.dataset.camGlass !== 'frost' && floats(a)) return true; } return false; };
-        // 2. Mark: page-coloured surfaces turn clear a layer at a time; pinned bars frost; small cards stay soft.
-        let clear = 0, frost = 0, soft = 0;
-        for (let pass = 0; pass < 6; pass++) { let changed = false;
-          for (const [x, y] of pts) { const s = surfaceAt(x, y);
-            if (!s || !same(s.c, page) || s.el.closest(POP) || s.el.dataset.camGlass) continue;
-            const r = s.el.getBoundingClientRect(), cs = getComputedStyle(s.el);
-            const pinned = cs.position === 'fixed' || cs.position === 'sticky';
-            if (pinned && r.width >= vw * .5 && r.height < vh * .3) { s.el.dataset.camGlass = 'frost'; frost++; }
-            else if (floating(s.el)) { s.el.dataset.camGlass = 'float'; }
-            // A field you type in keeps its own fill: placeholder and typed text were drawn for it.
-            else if (r.width * r.height < vw * vh * .12 && (s.el.matches(FIELD) || s.el.querySelector(FIELD))) { s.el.dataset.camGlass = 'site'; }
-            else if (r.width * r.height >= vw * vh * .12 || r.width >= vw * .6) { s.el.dataset.camGlass = 'clear'; clear++; }
-            else { s.el.dataset.camGlass = 'soft'; soft++; }
-            changed = true; }
-          if (!changed) break; }
-        for (const el of document.querySelectorAll('header,nav,[role=banner],[role=navigation]')) {
-          if (el.dataset.camGlass || el.closest(POP)) continue;
-          const cs = getComputedStyle(el), c = rgba(cs.backgroundColor);
-          if (c && c[3] >= .5 && same(c, page) && (cs.position === 'fixed' || cs.position === 'sticky')) { el.dataset.camGlass = 'frost'; frost++; } }
-        // How much of the page's colour the glass needs: as little as lets its main text colours reach 4.8:1 (after ink fixing).
+        const VA = vw * vh;
+        G.panes = new Map();                     // rule text → id, written once per colour and tier
+        const PANE = {page: [0, 0], wide: [.14, 0], card: [.3, 0], bar: [.42, 26], float: [.74, 30], field: [.62, 14]};
+        const paneOf = (el, cs, c) => {
+          const r = el.getBoundingClientRect(), area = r.width * r.height;
+          if (el.matches(FIELD)) return 'field';
+          if (el.matches(POP)) return 'float';
+          const pos = cs.position;
+          if ((pos === 'fixed' || pos === 'absolute') && area < VA * .9 && floats(el)) return 'float';
+          if ((pos === 'fixed' || pos === 'sticky') && r.width >= vw * .5 && r.height < vh * .3) return 'bar';
+          if (chroma(toLab(c)) > .09 && area < VA * .06) return null;               // a coloured control or badge: as drawn
+          if (area >= VA * .5 || (r.width >= vw * .9 && r.height >= vh * .5)) return same(c, page) ? 'page' : 'wide';
+          if (area >= VA * .08 || r.width >= vw * .6) return 'wide';
+          return 'card';
+        };
+        const setPane = (el, c, kind) => {
+          const [a, blur] = PANE[kind], alpha = Math.min(c[3], a);
+          let rule = `background-color:${rgb(c.slice(0, 3), alpha)}!important`;
+          if (blur) rule += `;-webkit-backdrop-filter:blur(${blur}px) saturate(1.5)!important;backdrop-filter:blur(${blur}px) saturate(1.5)!important`;
+          let id = G.panes.get(rule); if (id === undefined) { id = G.panes.size; G.panes.set(rule, id); }
+          el.setAttribute('data-cam-pane', id); el.dataset.camGlass = kind;
+          return alpha; };
+        const writePanes = () => { let t = polish; for (const [rule, id] of G.panes) t += `[data-cam-pane="${id}"]{${rule}}`; marks.textContent = t; };
+        // How much of the page's own tone washes over the glass under the page: the least that lets the page's main
+        // text colours reach 4.8:1 (after ink fixing) over the darkest and lightest the window glass can be.
         const tc = []; { const w = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); let k = 0;
           while (k < 300 && w.nextNode()) { const nd = w.currentNode, len = nd.data.trim().length; if (len < 2) continue;
             const el = nd.parentElement; if (!el) continue; const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > vh || r.width < 4) continue;
@@ -360,15 +357,10 @@ enum PageLook {
         while (fill < .9 && !fixable(fill)) fill = Math.min(.9, fill + .05);
         G.fill = +fill.toFixed(2);
         post({kind: 'glassFill', fill: G.fill});
-        // 3–4. Check every line of text against the darkest and lightest the glass can be, and fix the ink if needed.
         let glassLo = mix(page, fill, CFG.lo), glassHi = mix(page, fill, CFG.hi);
-        // More of the page's colour on the glass (asked by the pixel check when text on the page itself can't be fixed).
+        // More of the page's tone on the glass (asked by the pixel check when text on the glass itself can't be fixed).
         G.setFill = f => { G.fill = +f.toFixed(2); glassLo = mix(page, G.fill, CFG.lo); glassHi = mix(page, G.fill, CFG.hi); };
-        G.inks = new Map(); G.fixed = 0; G.healed = 0;
-        // Text on a picture, a gradient or a video (also a caption laid over a photo next to it) keeps the site's ink.
-        // Painted layers (photo, gradient, video, filled box). Text over one that isn't its ancestor (a
-        // positioned backdrop, a slide behind a caption) was made for that layer, not for the glass: its ink
-        // stays. Found by geometry, not elementsFromPoint: backdrop layers are often pointer-events: none.
+        G.inks = new Map(); G.fixed = 0; G.healed = 0; let clear = 0, frost = 0, soft = 0;
         G.layers = [];
         const layered = el => {
           const r = el.getBoundingClientRect(); if (!r.width || !r.height) return false;
@@ -388,32 +380,31 @@ enum PageLook {
           while (stack.length) {
             const [el, bgs, pic, overMedia] = stack.pop();
             if (MEDIA.test(el.tagName)) { addLayer(el); continue; }
-            if (el.matches(POP) && el !== root) continue;           // dialogs, menus, popovers keep their own colours
+            if (el.tagName === 'svg') continue;
             const cs = getComputedStyle(el);
-            if (el !== body && (el.dataset.camGlass === 'float' || ((cs.position === 'fixed' || cs.position === 'absolute') && el.dataset.camGlass !== 'frost' && floats(el)))) continue;
             const painted = cs.backgroundImage !== 'none';
             let under = bgs, onPic = pic || painted || (overMedia && (cs.position === 'absolute' || cs.position === 'fixed'));
             const c = rgba(cs.backgroundColor);
-            if (painted || (c && c[3] > .5 && el !== body)) addLayer(el);
-            if (c && c[3] > .02) { under = c[3] >= .98 ? [c.slice(0, 3)] : bgs.map(b => mix(c, c[3], b)); if (c[3] >= .98 && !painted) onPic = false; }
+            if (painted) addLayer(el);
+            if (c && c[3] > .02 && !painted && el !== body) {
+              let kind = el.dataset.camGlass && PANE[el.dataset.camGlass] ? el.dataset.camGlass : paneOf(el, cs, c);
+              if (kind) { const a = setPane(el, c, kind); kind === 'page' ? clear++ : kind === 'float' || kind === 'bar' ? frost++ : soft++;
+                under = bgs.map(b => mix(c, a, b)); if (a >= .6) onPic = false; }
+              else { addLayer(el); under = c[3] >= .98 ? [c.slice(0, 3)] : bgs.map(b => mix(c, c[3], b)); if (c[3] >= .98) onPic = false; }
+            }
             if (!onPic && hasText(el) && cs.visibility !== 'hidden') {
               const fg = rgba(cs.color);
-              if (fg) { const orig = fg.slice(0, 3), f = fixInk(orig, under, parseFloat(cs.fontSize) < 13 ? 5.2 : 4.8);
-                if (!f || f !== orig) cands.push([el, f, fg]); } }
+              if (fg) { const orig = G.orig.get(el) || fg, f = fixInk(orig.slice(0, 3), under, parseFloat(cs.fontSize) < 13 ? 5.2 : 4.8);
+                if (f && f !== orig.slice(0, 3)) cands.push([el, f, orig]); } }
             let media = false;
             for (let k = el.firstElementChild; k; k = k.nextElementSibling)
               if (/^(IMG|PICTURE|VIDEO|CANVAS)$/.test(k.tagName) && k.offsetWidth * k.offsetHeight > 4000) { media = true; break; }
             for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic, media]);
           }
-          for (const [el, f, fg] of cands) {
-            if (layered(el)) continue;
-            if (!f) { const s = el.closest('[data-cam-glass=clear],[data-cam-glass=soft]') || el; s.dataset.camGlass = 'heal'; G.healed++; }
-            else { setInk(el, f, fg); G.fixed++; }
-          }
-          writeInk();
+          for (const [el, f, fg] of cands) { if (layered(el)) continue; setInk(el, f, fg); G.fixed++; }
+          writePanes(); writeInk();
         };
         heal(body);
-        if (G.healed) heal(body);           // surfaces given back their colour: check their text once more
         G.ms = Math.round(performance.now() - t0);
         post({kind: 'glass', host: location.hostname, page, fill: G.fill, clear, frost, soft, fixed: G.fixed, healed: G.healed, ms: G.ms});
         // 5. Check with real pixels (done by Cam: it renders the page, reads each line's real background over the
@@ -435,28 +426,21 @@ enum PageLook {
           return {lo: glassLo, hi: glassHi, boxes: out}; };
         // Lines that failed: a new ink for their real background, else the surface's colour back, but only where
         // that colour reads with the line's ink. Every change is remembered; `verify` undoes any that didn't help.
-        G.fix = list => { let fixed = 0, healed = 0, bare = 0, restored = 0; G.changes = new Map();
-          const healBgs = [mix(page, .88, glassLo), mix(page, .88, glassHi)];
+        // Lines that still read badly with real pixels: a new ink for their real background. If no ink reads there,
+        // only more of the page's tone on the glass helps (`bare`: Cam raises it and looks again).
+        G.fix = list => { let fixed = 0, bare = 0; G.changes = new Map();
           for (const [i, bgs, glassy, cr] of list) { const el = G.chk && G.chk[i]; if (!el || !el.isConnected) continue;
             if (!glassy && !el.hasAttribute('data-cam-ink')) continue;      // the site's own colours, not ours to change
             const fg = G.orig.get(el) || rgba(getComputedStyle(el).color); if (!fg) continue;
-            const goal = parseFloat(getComputedStyle(el).fontSize) < 13 ? 5.2 : 4.8;
-            const ch = {cr, ink: el.getAttribute('data-cam-ink'), surf: null, glass: null};
-            const f = fixInk(fg.slice(0, 3), bgs, goal);
-            if (f) { setInk(el, f, fg); fixed++; G.changes.set(i, ch); continue; }
-            const surf = el.closest('[data-cam-glass=clear],[data-cam-glass=soft],[data-cam-glass=frost]');
-            if (surf && fixInk(fg.slice(0, 3), healBgs, 4.5)) { ch.surf = surf; ch.glass = surf.dataset.camGlass; surf.dataset.camGlass = 'heal'; healed++; G.changes.set(i, ch); }
-            else if (surf) { ch.surf = surf; ch.glass = surf.dataset.camGlass; surf.dataset.camGlass = 'site'; restored++; G.changes.set(i, ch); }   // as the site drew it
-            else if (glassy) bare++; }                                   // on the page itself: only more fill helps
-          writeInk(); return {fixed, healed, bare, restored}; };
-        // Second look at the changed lines: [index, contrast now]. Anything not better goes back to the site's own look.
+            const f = fixInk(fg.slice(0, 3), bgs, parseFloat(getComputedStyle(el).fontSize) < 13 ? 5.2 : 4.8);
+            if (f) { G.changes.set(i, {cr, ink: el.getAttribute('data-cam-ink')}); setInk(el, f, fg); fixed++; }
+            else if (glassy) bare++; }
+          writeInk(); return {fixed, bare}; };
+        // Second look at the re-inked lines: [index, contrast now]. A new ink that didn't help goes back.
         G.verify = list => { let back = 0;
           for (const [i, cr] of list) { const ch = G.changes && G.changes.get(i), el = G.chk[i]; if (!ch || !el) continue;
             if (cr >= Math.max(4.5, ch.cr) || cr > ch.cr + .3) continue;
-            // Not better: this line and its surface go back to how the site drew them (not to an earlier guess).
-            el.removeAttribute('data-cam-ink');
-            const surf = ch.surf || el.closest('[data-cam-glass=clear],[data-cam-glass=soft],[data-cam-glass=frost],[data-cam-glass=heal]');
-            if (surf) surf.dataset.camGlass = 'site'; back++; }
+            if (ch.ink == null) el.removeAttribute('data-cam-ink'); else el.setAttribute('data-cam-ink', ch.ink); back++; }
           writeInk(); return {back}; };
         const askCheck = () => post({kind: 'glassCheck'});
         if (!globalThis.__camGlassScroll) { let t = 0; globalThis.__camGlassScroll = true;
@@ -478,7 +462,7 @@ enum PageLook {
       };
       G.undo = keepGlobal => { G.on = false; if (G.observer) G.observer.disconnect();
         for (const id of ['cam-glass-base', 'cam-glass', 'cam-glass-ink']) document.getElementById(id)?.remove();
-        document.querySelectorAll('[data-cam-glass],[data-cam-ink]').forEach(e => { e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); });
+        document.querySelectorAll('[data-cam-glass],[data-cam-ink],[data-cam-pane]').forEach(e => { e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); e.removeAttribute('data-cam-pane'); });
         if (!keepGlobal) delete globalThis.__camGlass; };
       const start = () => { if (globalThis.__camDark && document.getElementById('cam-dark-early')) return setTimeout(start, 16); G.run(); };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true}); else start();

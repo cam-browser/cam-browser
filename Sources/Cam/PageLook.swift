@@ -321,13 +321,14 @@ enum PageLook {
           return false; };
         const VA = vw * vh;
         G.panes = new Map();                     // rule text → id, written once per colour and tier
-        const PANE = {page: [0, 0], wide: [.14, 0], card: [.3, 0], bar: [.42, 26], float: [.74, 30], field: [.62, 14]};
+        const PANE = {page: [0, 0], wide: [.14, 0], card: [.3, 0], bar: [.42, 22], float: [.74, 22], field: [.66, 0]};
+        let blurs = 0;                           // frosted panes cost a blur each frame they move: a few at most
         const paneOf = (el, cs, c) => {
           const r = el.getBoundingClientRect(), area = r.width * r.height;
           if (el.matches(FIELD)) return 'field';
           if (el.matches(POP)) return 'float';
           const pos = cs.position;
-          if ((pos === 'fixed' || pos === 'absolute') && area < VA * .9 && floats(el)) return 'float';
+          if ((pos === 'fixed' || (pos === 'absolute' && area > VA * .04 && +cs.zIndex > 0)) && area < VA * .9 && floats(el)) return 'float';
           if ((pos === 'fixed' || pos === 'sticky') && r.width >= vw * .5 && r.height < vh * .3) return 'bar';
           if (chroma(toLab(c)) > .09 && area < VA * .06) return null;               // a coloured control or badge: as drawn
           if (area >= VA * .5 || (r.width >= vw * .9 && r.height >= vh * .5)) return same(c, page) ? 'page' : 'wide';
@@ -335,13 +336,20 @@ enum PageLook {
           return 'card';
         };
         const setPane = (el, c, kind) => {
-          const [a, blur] = PANE[kind], alpha = Math.min(c[3], a);
+          const [a0, blur0] = PANE[kind]; let a = a0, blur = blur0;
+          if (blur && el.dataset.camGlass !== kind && ++blurs > 6) { blur = 0; a = Math.min(.9, a + .14); }
+          const alpha = Math.min(c[3], a);
           let rule = `background-color:${rgb(c.slice(0, 3), alpha)}!important`;
           if (blur) rule += `;-webkit-backdrop-filter:blur(${blur}px) saturate(1.5)!important;backdrop-filter:blur(${blur}px) saturate(1.5)!important`;
           let id = G.panes.get(rule); if (id === undefined) { id = G.panes.size; G.panes.set(rule, id); }
-          el.setAttribute('data-cam-pane', id); el.dataset.camGlass = kind;
+          G.writes.push([el, id, kind]);       // written after the walk: reads and writes never interleave
           return alpha; };
-        const writePanes = () => { let t = polish; for (const [rule, id] of G.panes) t += `[data-cam-pane="${id}"]{${rule}}`; marks.textContent = t; };
+        G.writes = [];
+        const applyWrites = () => { for (const [el, id, kind] of G.writes) { el.setAttribute('data-cam-pane', id); el.dataset.camGlass = kind; } G.writes = []; };
+        // Style sheets change only when a new rule appears: any rewrite makes WebKit restyle the whole page.
+        let panesOut = -1;
+        const writePanes = () => { if (G.panes.size === panesOut) return; panesOut = G.panes.size;
+          let t = polish; for (const [rule, id] of G.panes) t += `[data-cam-pane="${id}"]{${rule}}`; marks.textContent = t; };
         // How much of the page's own tone washes over the glass under the page: the least that lets the page's main
         // text colours reach 4.8:1 (after ink fixing) over the darkest and lightest the window glass can be.
         const tc = []; { const w = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); let k = 0;
@@ -372,12 +380,17 @@ enum PageLook {
         G.orig = new WeakMap();                 // the site's own ink of every element Glass Mode re-inked
         const setInk = (el, f, fg) => { if (!G.orig.has(el)) G.orig.set(el, fg); const key = rgb(f, fg[3]); let id = G.inks.get(key);
           if (id === undefined) { id = G.inks.size; G.inks.set(key, id); } el.setAttribute('data-cam-ink', id); };
-        const writeInk = () => { let s = ''; for (const [key, id] of G.inks) s += `[data-cam-ink="${id}"]{color:${key}!important}`; ink.textContent = s; };
+        let inksOut = -1;
+        const writeInk = () => { if (G.inks.size === inksOut) return; inksOut = G.inks.size;
+          let s = ''; for (const [key, id] of G.inks) s += `[data-cam-ink="${id}"]{color:${key}!important}`; ink.textContent = s; };
         const addLayer = el => { const q = el.getBoundingClientRect(); if (q.width * q.height > 4000) G.layers.push([el, {left: q.left + scrollX, right: q.right + scrollX, top: q.top + scrollY, bottom: q.bottom + scrollY}]); };
-        const heal = root => {
-          const cands = [];
-          const stack = [[root, [glassLo, glassHi], false, false]];
+        // One walk, resumable: `heal(root)` starts it, `heal(null, stack)` goes on; it stops after `budget` ms and
+        // returns what's left, so new content is handled a few milliseconds per frame.
+        const heal = (root, rest, budget = Infinity) => {
+          const cands = [], t0 = performance.now();
+          const stack = rest || [[root, [glassLo, glassHi], false, false]];
           while (stack.length) {
+            if (performance.now() - t0 > budget) break;
             const [el, bgs, pic, overMedia] = stack.pop();
             if (MEDIA.test(el.tagName)) { addLayer(el); continue; }
             if (el.tagName === 'svg') continue;
@@ -402,7 +415,8 @@ enum PageLook {
             for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic, media]);
           }
           for (const [el, f, fg] of cands) { if (layered(el)) continue; setInk(el, f, fg); G.fixed++; }
-          writePanes(); writeInk();
+          applyWrites(); writePanes(); writeInk();
+          return stack.length ? stack : null;
         };
         heal(body);
         G.ms = Math.round(performance.now() - t0);
@@ -447,16 +461,26 @@ enum PageLook {
           addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => { const g = globalThis.__camGlass; if (g && g.on && g.askCheck) g.askCheck(); }, 400); }, {passive: true}); }
         G.askCheck = askCheck;
         // Content that arrives later: same checks, a frame at a time. A new page in a web app: start over.
-        let queue = new Set(), timer = 0, href = location.href;
+        let queue = new Set(), timer = 0, href = location.href, rest = null;
+        // New content: a few milliseconds of work per frame, so scrolling never waits for it; a pixel check only when
+        // text arrived in view.
+        G.stat = G.stat || {flushes: 0, ms: 0, reruns: 0, items: 0};
         const flush = () => { timer = 0;
-          if (location.href !== href) { href = location.href; queue.clear(); G.run(); return; }
-          const items = [...queue]; queue = new Set();
-          for (const el of items) if (el.isConnected) heal(el);
-          askCheck();
+          if (location.href !== href) { href = location.href; queue.clear(); G.stat.reruns++; G.run(); return; }
+          const t = performance.now(); let seen = false; G.stat.flushes++; G.stat.items += queue.size;
+          while (performance.now() - t < 5) {
+            if (rest) { rest = heal(null, rest, 5 - (performance.now() - t)); continue; }
+            const el = queue.values().next().value; if (!el) break; queue.delete(el);
+            if (!el.isConnected) continue;
+            if (!seen) { const r = el.getBoundingClientRect(); seen = r.bottom > 0 && r.top < innerHeight && r.width * r.height > 400 && (el.textContent || '').trim().length > 1; }
+            rest = heal(el, null, 5 - (performance.now() - t)); }
+          G.stat.ms += performance.now() - t;
+          if (queue.size || rest) timer = requestAnimationFrame(flush);
+          if (seen) askCheck();
         };
         G.observer = new MutationObserver(list => {
-          for (const m of list) m.addedNodes.forEach(x => { if (x.nodeType === 1 && !x.id?.startsWith('cam-glass')) queue.add(x); });
-          if (queue.size && !timer) timer = setTimeout(flush, 120);
+          for (const m of list) m.addedNodes.forEach(x => { if (x.nodeType === 1 && !x.id?.startsWith('cam-glass') && !(x.parentElement && queue.has(x.parentElement))) queue.add(x); });
+          if (queue.size && !timer) timer = setTimeout(flush, 150);
         });
         G.observer.observe(body, {childList: true, subtree: true});
       };
@@ -535,7 +559,7 @@ final class LookMessageHandler: NSObject, WKScriptMessageHandler {
                 tab.glassPageColor = NSColor(srgbRed: p[0] / 255, green: p[1] / 255, blue: p[2] / 255, alpha: 1)
                 tab.pageColor = tab.glassPageColor
                 tab.lookReport["glass"] = m
-                GlassCheck.schedule(tab, after: 0.35)
+                GlassCheck.schedule(tab, after: 0.35, fresh: true)
             case "glassCheck":
                 if tab.glassOn { GlassCheck.schedule(tab, after: 0.2) }
             default: break
@@ -553,15 +577,20 @@ final class LookMessageHandler: NSObject, WKScriptMessageHandler {
     private static var waiting = Set<ObjectIdentifier>()
     private static var busy = Set<ObjectIdentifier>()
 
-    static func schedule(_ tab: Tab, after delay: Double) {
+    private static var lastRun: [ObjectIdentifier: CFTimeInterval] = [:]
+    /// A new page is checked right away; later checks (content arriving, scrolling stopped) at most every 3 s,
+    /// so a busy page (ads, live feeds) never keeps Cam snapshotting.
+    static func schedule(_ tab: Tab, after delay: Double, fresh: Bool = false) {
         let id = ObjectIdentifier(tab)
+        if fresh { lastRun[id] = nil }
         guard !waiting.contains(id) else { return }
         waiting.insert(id)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak tab] in
+        let wait = max(delay, (lastRun[id] ?? -10) + 3 - CACurrentMediaTime())
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak tab] in
             MainActor.assumeIsolated {
                 waiting.remove(id)
                 guard let tab else { return }
-                if busy.contains(id) { schedule(tab, after: 0.3) } else { run(tab, round: 0, started: CACurrentMediaTime()) }
+                if busy.contains(id) { schedule(tab, after: 0.3) } else { lastRun[id] = CACurrentMediaTime(); run(tab, round: 0, started: CACurrentMediaTime()) }
             }
         }
     }
@@ -582,12 +611,12 @@ final class LookMessageHandler: NSObject, WKScriptMessageHandler {
                 cfg.snapshotWidth = NSNumber(value: Double(wv.bounds.width))
                 wv.takeSnapshot(with: cfg) { image, _ in
                     MainActor.assumeIsolated {
-                        guard tab.glassOn, let image, let px = Pixels(image) else { busy.remove(id); return }
+                        guard tab.glassOn, let image, let px = autoreleasepool(invoking: { Pixels(image) }) else { busy.remove(id); return }
                         let scale = Double(px.width) / Double(wv.bounds.width) * Double(wv.pageZoom)
                         let lines = boxes.compactMap { b in measure(b, px, scale, lo, hi).map { (Int(b[0]), $0) } }
                         @MainActor func report(_ add: [String: Any]) {
                             var r = tab.lookReport["check"] as? [String: Any] ?? [:]
-                            if round == 0 { r = ["lines": boxes.count, "failed": lines.filter { $0.1.cr < 4.5 }.count] }
+                            if round == 0 { r = ["lines": boxes.count, "failed": lines.filter { $0.1.cr < 4.5 }.count, "runs": (r["runs"] as? Int ?? 0) + 1] }
                             else { r["left"] = lines.filter { $0.1.cr < 4.5 }.count }
                             r["ms"] = Int((CACurrentMediaTime() - started) * 1000)
                             for (k, v) in add { r[k] = (r[k] as? Int ?? 0) + (v as? Int ?? 0) }

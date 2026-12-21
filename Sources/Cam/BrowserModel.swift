@@ -469,6 +469,7 @@ final class BrowserModel {
     func applyDarkPages() {
         let on = darkPagesActive
         installUserScripts()
+        refreshGlassAfterAppearanceChange()
         for tab in tabs where tab.url != nil && !tab.isAsleep {
             let w = tab.webView
             if on {
@@ -478,6 +479,21 @@ final class BrowserModel {
             } else {
                 w.evaluateJavaScript(PageLook.darkOffJS, in: nil, in: Login.world) { _ in
                     if tab.glassOn { w.evaluateJavaScript(PageLook.glassJS(self.glassConfig, now: true), in: nil, in: Login.world) { _ in } }
+                }
+            }
+        }
+    }
+
+    /// The Mac switched between light and dark: sites restyle themselves a moment later (prefers-color-scheme), so
+    /// every Glass Mode tab is rebuilt once the new colours are in, and once more for slow pages. No reload needed.
+    func refreshGlassAfterAppearanceChange() {
+        for delay in [0.45, 1.6] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    for tab in self.tabs where tab.glassOn && tab.url != nil && !tab.isAsleep {
+                        tab.webView.evaluateJavaScript(PageLook.coreJS + PageLook.glassJS(self.glassConfig, now: true), in: nil, in: Login.world) { _ in }
+                    }
                 }
             }
         }
@@ -494,13 +510,23 @@ final class BrowserModel {
     /// ⌥⌘G and the address bar button: Glass Mode on or off for the site of the current tab, remembered.
     func toggleGlass() {
         guard let tab = selected, let host = tab.url?.host, ["http", "https"].contains(tab.url?.scheme ?? "") else { return }
-        let on = !tab.glassOn
+        let on = !LookMemory.shared.glass(host)          // the saved choice: the tab itself lags while it fades out
         LookMemory.shared.setGlass(on, host: host)
         installUserScripts()
         for t in tabs where !t.isAsleep && t.url?.host.map({ LookMemory.site($0) }) == LookMemory.site(host) {
-            setGlass(on, for: t)
-            t.webView.evaluateJavaScript(on ? PageLook.coreJS + PageLook.glassJS(glassConfig, now: true) : PageLook.glassOffJS,
-                                         in: nil, in: Login.world) { _ in }
+            if on {
+                setGlass(true, for: t)
+                t.webView.evaluateJavaScript(PageLook.coreJS + PageLook.glassJS(glassConfig, now: true), in: nil, in: Login.world) { _ in }
+            } else {
+                // The page fades back to its own colours first; its solid background returns once that is done.
+                t.webView.evaluateJavaScript(PageLook.glassOffJS, in: nil, in: Login.world) { _ in }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) { [weak self, weak t] in
+                    MainActor.assumeIsolated {
+                        guard let self, let t, !LookMemory.shared.glass(t.webView.url?.host) else { return }
+                        self.setGlass(false, for: t)
+                    }
+                }
+            }
         }
         showToast(on ? L("Glass Mode on for \(LookMemory.site(host))") : L("Glass Mode off"))
     }

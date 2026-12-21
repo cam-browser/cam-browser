@@ -258,9 +258,11 @@ enum PageLook {
     static func glassEarlyJS(hosts: [String]) -> String {
         "(() => { const H = \(jsArray(hosts)); const h = location.hostname.replace(/^www\\./, '');" +
         "if (!H.some(s => h === s || h.endsWith('.' + s))) return;" + #"""
-          const s = document.createElement('style'); s.id = 'cam-glass-base';
-          s.textContent = 'html:root:root,html:root>body{background-color:transparent!important;background-image:none!important}';
-          (document.head || document.documentElement).appendChild(s);
+          const SH = globalThis.__camSheets || (globalThis.__camSheets = {});
+          const sh = new CSSStyleSheet(); sh.replaceSync('html:root:root,html:root>body{background-color:transparent!important;background-image:none!important}');
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh];
+          SH['cam-glass-base'] = {sh, set textContent(t) { sh.replaceSync(t); }, get disabled() { return sh.disabled; }, set disabled(v) { sh.disabled = v; },
+            remove() { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(x => x !== sh); delete SH['cam-glass-base']; }};
           globalThis.__camGlassWanted = true;
         })();
         """#
@@ -299,14 +301,28 @@ enum PageLook {
       const prev = globalThis.__camGlass; if (prev) prev.undo(true);
       const G = globalThis.__camGlass = {on: true, observer: null};
       const de = document.documentElement;
-      const style = id => document.getElementById(id) || de.appendChild(Object.assign(document.createElement('style'), {id}));
+      const SH = globalThis.__camSheets || (globalThis.__camSheets = {});
+      // Constructed style sheets, not <style> elements: a strict content security policy (Gmail and other Google
+      // pages) blocks injected <style>, but not these.
+      const style = id => { let w = SH[id]; if (!w) { const sh = new CSSStyleSheet();
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh];
+          w = SH[id] = {sh, set textContent(t) { sh.replaceSync(t); }, get disabled() { return sh.disabled; }, set disabled(v) { sh.disabled = v; },
+            remove() { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(x => x !== sh); delete SH[id]; }}; }
+        else if (!document.adoptedStyleSheets.includes(w.sh)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, w.sh];
+        return w; };
+      // A short cross-fade when Glass Mode is turned on or off by hand (not on page load, not with Reduce Motion).
+      const fade = () => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const f = style('cam-glass-fade');
+        f.textContent = '*,*::before,*::after{transition:background-color .32s ease,color .32s ease,box-shadow .32s ease!important}';
+        setTimeout(() => SH['cam-glass-fade'] && SH['cam-glass-fade'].remove(), 460); };
       const rgb = (c, a) => a == null || a >= .999 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${+a.toFixed(3)})`;
       G.run = () => {
         const t0 = performance.now(); const body = document.body; if (!body) return;
         // Starting over (new page in a web app, theme switch): drop the last run's watchers and marks first.
         if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect();
         if (G.panes) document.querySelectorAll('[data-cam-pane],[data-cam-glass],[data-cam-ink],[data-cam-sheet]').forEach(e => { e.removeAttribute('data-cam-pane'); e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); e.removeAttribute('data-cam-sheet'); });
-        G.fixedEls = []; G.sheets = [];
+        G.fixedEls = []; G.sheets = []; G.hiddenSeen = 0;
+        if (G.io) G.io.disconnect();
+        G.io = new IntersectionObserver(list => { for (const e of list) if (e.isIntersecting || e.target.getClientRects().length) { G.io.unobserve(e.target); G.appear && G.appear(e.target); } });
         const base = style('cam-glass-base');
         base.textContent = 'html:root:root,html:root>body{background-color:transparent!important;background-image:none!important}';
         const marks = style('cam-glass'), ink = style('cam-glass-ink');
@@ -347,14 +363,18 @@ enum PageLook {
         // Floating sheets (cookie, sign-up, donation, ad notices, menus): dialog roles and open popovers; any fixed box
         // of real size, or with a shadow; and every surface inside a full-screen fixed layer (the dimmed backdrop
         // whose card is often position: static). Sheets added after load go through the same walk.
+        const modal = el => { try { return el.matches(':modal'); } catch (e) { return false; } };
         const popOpen = el => { try { return el.matches(':popover-open'); } catch (e) { return false; } };
         const paneOf = (el, cs, c, inSheet) => {
           const r = el.getBoundingClientRect(), area = r.width * r.height;
           if (el.matches(FIELD)) return 'field';
-          if (inSheet || el.matches(POP) || popOpen(el)) return 'float';
+          // The browser's top layer (popover menus, modal dialogs) is drawn apart from the page: glass rules there
+          // come out black or not at all, so those keep the site's own look.
+          if (el.hasAttribute('popover') || popOpen(el) || (el.tagName === 'DIALOG' && modal(el))) return null;
+          if (inSheet || el.matches(POP)) return 'float';
           const pos = cs.position;
           if (pos === 'fixed' && !(r.width >= vw * .5 && r.height < vh * .3) && ((r.width >= 200 && r.height >= 80) || cs.boxShadow !== 'none')) return 'float';
-          if (pos === 'absolute' && area > VA * .04 && +cs.zIndex > 0 && area < VA * .9 && floats(el)) return 'float';
+          if (pos === 'absolute' && +cs.zIndex > 0 && area < VA * .9 && ((area > VA * .04 && floats(el)) || (cs.boxShadow !== 'none' && r.width >= 120 && r.height >= 60))) return 'float';
           if ((pos === 'fixed' || pos === 'sticky') && r.width >= vw * .5 && r.height < vh * .3) return 'bar';
           if (chroma(toLab(c)) > .09 && area < VA * .06) return null;               // a coloured control or badge: as drawn
           if (area >= VA * .5 || (r.width >= vw * .9 && r.height >= vh * .5)) return same(c, page) ? 'page' : 'wide';
@@ -440,6 +460,9 @@ enum PageLook {
             if (MEDIA.test(el.tagName)) { addLayer(el); continue; }
             if (el.tagName === 'svg') continue;
             const cs = getComputedStyle(el);
+            // Not shown yet (a menu, sheet or panel the site keeps ready): looked at when it appears, with its real
+            // size and place, instead of guessing now.
+            if (cs.display === 'none') { if (el.firstChild && !/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|LINK|META)$/.test(el.tagName) && G.hiddenSeen < 600) { G.hiddenSeen++; G.io.observe(el); } continue; }
             const painted = cs.backgroundImage !== 'none';
             if (cs.position === 'fixed') G.fixedEls.push(el);
             let inSheet = inSheet0;
@@ -543,6 +566,7 @@ enum PageLook {
         });
         G.observer.observe(body, {childList: true, subtree: true});
         if (rest) timer = requestAnimationFrame(flush);
+        G.appear = el => { queue.add(el); if (!timer) timer = setTimeout(flush, 30); };
         // A site switching its own light/dark theme (a class or attribute on <html>/<body>): start over, so no pane
         // keeps the old theme's colour.
         let themeT = 0;
@@ -554,10 +578,12 @@ enum PageLook {
         const THEME = ['class', 'data-theme', 'data-color-mode', 'data-color-scheme', 'data-dark-theme', 'data-light-theme', 'dark'];
         G.theme.observe(de, {attributes: true, attributeFilter: THEME}); G.theme.observe(body, {attributes: true, attributeFilter: THEME});
       };
-      G.undo = keepGlobal => { G.on = false; if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect();
-        for (const id of ['cam-glass-base', 'cam-glass', 'cam-glass-ink']) document.getElementById(id)?.remove();
+      G.undo = keepGlobal => { G.on = false; if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect(); if (G.io) G.io.disconnect();
+        if (!keepGlobal) fade();
+        for (const id of ['cam-glass-base', 'cam-glass', 'cam-glass-ink']) SH[id] && SH[id].remove();
         document.querySelectorAll('[data-cam-glass],[data-cam-ink],[data-cam-pane],[data-cam-sheet]').forEach(e => { e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); e.removeAttribute('data-cam-pane'); e.removeAttribute('data-cam-sheet'); });
         if (!keepGlobal) delete globalThis.__camGlass; };
+      if (\#(now) && !prev) fade();
       const start = () => { if (globalThis.__camDark && document.getElementById('cam-dark-early')) return setTimeout(start, 16); G.run(); };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true}); else start();
     })();
@@ -629,7 +655,7 @@ final class LookMessageHandler: NSObject, WKScriptMessageHandler {
                 tab.glassPageColor = NSColor(srgbRed: p[0] / 255, green: p[1] / 255, blue: p[2] / 255, alpha: 1)
                 tab.pageColor = tab.glassPageColor
                 tab.lookReport["glass"] = m
-                GlassCheck.schedule(tab, after: 0.35, fresh: true)
+                GlassCheck.schedule(tab, after: 0.6, fresh: true)
             case "glassCheck":
                 if tab.glassOn { GlassCheck.schedule(tab, after: 0.2) }
             default: break

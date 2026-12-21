@@ -300,8 +300,8 @@ enum PageLook {
         const t0 = performance.now(); const body = document.body; if (!body) return;
         // Starting over (new page in a web app, theme switch): drop the last run's watchers and marks first.
         if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect();
-        if (G.panes) document.querySelectorAll('[data-cam-pane],[data-cam-glass],[data-cam-ink]').forEach(e => { e.removeAttribute('data-cam-pane'); e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); });
-        G.fixedEls = [];
+        if (G.panes) document.querySelectorAll('[data-cam-pane],[data-cam-glass],[data-cam-ink],[data-cam-sheet]').forEach(e => { e.removeAttribute('data-cam-pane'); e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); e.removeAttribute('data-cam-sheet'); });
+        G.fixedEls = []; G.sheets = [];
         const base = style('cam-glass-base');
         base.textContent = 'html:root:root,html:root>body{background-color:transparent!important;background-image:none!important}';
         const marks = style('cam-glass'), ink = style('cam-glass-ink');
@@ -339,12 +339,17 @@ enum PageLook {
         G.panes = new Map();                     // rule text → id, written once per colour and tier
         const PANE = {page: [0, 0], wide: [.12, 0], card: [.22, 0], bar: [.42, 22], float: [.9, 26], field: [.66, 0]};
         let blurs = 0;                           // frosted panes cost a blur each frame they move: a few at most
-        const paneOf = (el, cs, c) => {
+        // Floating sheets (cookie, sign-up, donation, ad notices, menus): dialog roles and open popovers; any fixed box
+        // of real size, or with a shadow; and every surface inside a full-screen fixed layer (the dimmed backdrop
+        // whose card is often position: static). Sheets added after load go through the same walk.
+        const popOpen = el => { try { return el.matches(':popover-open'); } catch (e) { return false; } };
+        const paneOf = (el, cs, c, inSheet) => {
           const r = el.getBoundingClientRect(), area = r.width * r.height;
           if (el.matches(FIELD)) return 'field';
-          if (el.matches(POP)) return 'float';
+          if (inSheet || el.matches(POP) || popOpen(el)) return 'float';
           const pos = cs.position;
-          if ((pos === 'fixed' || (pos === 'absolute' && area > VA * .04 && +cs.zIndex > 0)) && area < VA * .9 && floats(el)) return 'float';
+          if (pos === 'fixed' && !(r.width >= vw * .5 && r.height < vh * .3) && ((r.width >= 200 && r.height >= 80) || cs.boxShadow !== 'none')) return 'float';
+          if (pos === 'absolute' && area > VA * .04 && +cs.zIndex > 0 && area < VA * .9 && floats(el)) return 'float';
           if ((pos === 'fixed' || pos === 'sticky') && r.width >= vw * .5 && r.height < vh * .3) return 'bar';
           if (chroma(toLab(c)) > .09 && area < VA * .06) return null;               // a coloured control or badge: as drawn
           if (area >= VA * .5 || (r.width >= vw * .9 && r.height >= vh * .5)) return same(c, page) ? 'page' : 'wide';
@@ -355,7 +360,7 @@ enum PageLook {
         // little of its own, so nested panes don't stack up to an opaque block.
         const EDGE = Y(page) < .25 ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.45)';
         G.fixedEls = G.fixedEls || [];
-        const setPane = (el, c, kind, nested, shadow) => {
+        const setPane = (el, c, kind, nested, shadow, keepOwn) => {
           let [a, blur] = PANE[kind];
           if (nested && (kind === 'card' || kind === 'wide')) a = kind === 'card' ? .1 : .05;
           // A surface far from the glass (a dark section on light glass, a light one on dark glass, a brand colour)
@@ -363,7 +368,7 @@ enum PageLook {
           const gY = (Y(glassLo) + Y(glassHi)) / 2;
           if (kind !== 'page' && (Math.abs(Y(c) - gY) > .35 || chroma(toLab(c)) > .09)) a = Math.max(a, .82);
           if (blur && el.dataset.camGlass !== kind && ++blurs > 6) { blur = 0; a = Math.min(.9, a + .14); }
-          const alpha = Math.min(c[3], a);
+          const alpha = keepOwn ? c[3] : Math.min(c[3], a);
           G.writes.push([el, c.slice(0, 3), kind, alpha, blur, kind === 'card' && shadow === 'none']);
           return alpha; };
         G.writes = [];
@@ -378,6 +383,7 @@ enum PageLook {
             if (edge) rule += `;box-shadow:inset 0 0 0 1px ${EDGE}!important`;
             let id = G.panes.get(rule); if (id === undefined) { id = G.panes.size; G.panes.set(rule, id); }
             el.setAttribute('data-cam-pane', id); el.dataset.camGlass = kind; }
+          for (const e of G.sheets) if (!e.dataset.camSheet) e.dataset.camSheet = '1';
           G.writes = []; };
         // Style sheets change only when a new rule appears: any rewrite makes WebKit restyle the whole page.
         let panesOut = -1;
@@ -421,21 +427,29 @@ enum PageLook {
         // returns what's left, so new content is handled a few milliseconds per frame.
         const heal = (root, rest, budget = Infinity) => {
           const cands = [], t0 = performance.now();
-          const stack = rest || [[root, [glassLo, glassHi], false, false, !!(root.parentElement && root.parentElement.closest('[data-cam-pane]'))]];
+          const sheetOf = e => { for (let a = e; a && a !== body; a = a.parentElement) { if (a.dataset.camSheet) return true; } return false; };
+          const stack = rest || [[root, [glassLo, glassHi], false, false, !!(root.parentElement && root.parentElement.closest('[data-cam-pane]')), sheetOf(root)]];
           while (stack.length) {
             if (performance.now() - t0 > budget) break;
-            const [el, bgs, pic, overMedia, inPane] = stack.pop();
+            const [el, bgs, pic, overMedia, inPane, inSheet0] = stack.pop();
             if (MEDIA.test(el.tagName)) { addLayer(el); continue; }
             if (el.tagName === 'svg') continue;
             const cs = getComputedStyle(el);
             const painted = cs.backgroundImage !== 'none';
             if (cs.position === 'fixed') G.fixedEls.push(el);
+            let inSheet = inSheet0;
+            if (!inSheet && cs.position === 'fixed' && cs.visibility !== 'hidden' && +cs.opacity > .05) { const q = el.getBoundingClientRect(); if (q.width * q.height >= VA * .7) { inSheet = true; G.sheets.push(el); } }
             let under = bgs, onPic = pic || painted || (overMedia && (cs.position === 'absolute' || cs.position === 'fixed')), paned = inPane;
             const c = rgba(cs.backgroundColor);
             if (painted) addLayer(el);
             if (c && c[3] > .02 && !painted && el !== body) {
-              let kind = el.dataset.camGlass && PANE[el.dataset.camGlass] ? el.dataset.camGlass : paneOf(el, cs, c);
-              if (kind) { const a = setPane(el, c, kind, inPane, cs.boxShadow); if (a > 0) paned = true; kind === 'page' ? clear++ : kind === 'float' || kind === 'bar' ? frost++ : soft++;
+              let kind = el.dataset.camGlass && PANE[el.dataset.camGlass] ? el.dataset.camGlass : paneOf(el, cs, c, inSheet && !G.sheets.includes(el));
+              // A full-screen dimming layer itself stays as drawn: it's the site's own backdrop.
+              if (kind && G.sheets.includes(el)) kind = null;
+              // The site's own see-through bars and frosted layers (35-95 % opaque, pinned or with a blur of their
+              // own) never get thinner than the site drew them; faint tints (< 35 %) follow the normal rules.
+              const keepOwn = c[3] >= .35 && c[3] < .95 && (/^(fixed|sticky|absolute)$/.test(cs.position) || (cs.backdropFilter || cs.webkitBackdropFilter || 'none') !== 'none');
+              if (kind) { const a = setPane(el, c, kind, inPane, cs.boxShadow, keepOwn); if (a > 0) paned = true; kind === 'page' ? clear++ : kind === 'float' || kind === 'bar' ? frost++ : soft++;
                 under = bgs.map(b => mix(c, a, b)); if (a >= .6) onPic = false; }
               else { addLayer(el); under = c[3] >= .98 ? [c.slice(0, 3)] : bgs.map(b => mix(c, c[3], b)); if (c[3] >= .98) onPic = false; }
             }
@@ -446,7 +460,7 @@ enum PageLook {
             let media = false;
             for (let k = el.firstElementChild; k; k = k.nextElementSibling)
               if (/^(IMG|PICTURE|VIDEO|CANVAS)$/.test(k.tagName) && k.offsetWidth * k.offsetHeight > 4000) { media = true; break; }
-            for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic, media, paned]);
+            for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic, media, paned, inSheet]);
           }
           for (const [el, f, fg] of cands) { if (layered(el)) continue; setInk(el, f, fg); G.fixed++; }
           applyWrites(); writePanes(); writeInk();
@@ -459,7 +473,10 @@ enum PageLook {
         post({kind: 'glass', host: location.hostname, page, fill: G.fill, clear, frost, soft, fixed: G.fixed, healed: G.healed, ms: G.ms});
         // 5. Check with real pixels (done by Cam: it renders the page, reads each line's real background over the
         // darkest and lightest glass, and sends back the lines that still read badly). Only numbers leave the page.
-        G.boxes = keep => { if (document.querySelector('input[type=password]')) return null;   // never picture a sign-in page
+        // Never picture a sign-in page: a password field you can see (sites often keep a hidden login sheet ready).
+        const signIn = () => [...document.querySelectorAll('input[type=password]')].some(f => { const r = f.getBoundingClientRect(), cs = getComputedStyle(f);
+          return r.width > 2 && r.height > 2 && cs.visibility !== 'hidden' && +cs.opacity > .05; });
+        G.boxes = keep => { if (signIn()) return null;
           if (keep && G.chk) return {lo: glassLo, hi: glassHi, boxes: keep.map(i => { const el = G.chk[i]; if (!el || !el.isConnected) return null;
               const nd = [...el.childNodes].find(n => n.nodeType === 3 && n.data.trim().length > 1); if (!nd) return null;
               const rg = document.createRange(); rg.selectNodeContents(nd); const r = rg.getClientRects()[0]; if (!r) return null;
@@ -534,7 +551,7 @@ enum PageLook {
       };
       G.undo = keepGlobal => { G.on = false; if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect();
         for (const id of ['cam-glass-base', 'cam-glass', 'cam-glass-ink']) document.getElementById(id)?.remove();
-        document.querySelectorAll('[data-cam-glass],[data-cam-ink],[data-cam-pane]').forEach(e => { e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); e.removeAttribute('data-cam-pane'); });
+        document.querySelectorAll('[data-cam-glass],[data-cam-ink],[data-cam-pane],[data-cam-sheet]').forEach(e => { e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); e.removeAttribute('data-cam-pane'); e.removeAttribute('data-cam-sheet'); });
         if (!keepGlobal) delete globalThis.__camGlass; };
       const start = () => { if (globalThis.__camDark && document.getElementById('cam-dark-early')) return setTimeout(start, 16); G.run(); };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true}); else start();

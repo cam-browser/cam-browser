@@ -487,7 +487,9 @@ final class BrowserModel {
 
     /// How Glass Mode draws: how much of the page's own colour stays on the frosted glass behind the page, and the
     /// darkest / lightest that glass shows over any desktop picture (measured on macOS 27 with Cam's frosted layer).
-    var glassConfig: (light: PageLook.GlassConfig, dark: PageLook.GlassConfig) { PageLook.glassConfigs(appDark: systemDark) }
+    var glassConfig: (light: PageLook.GlassConfig, dark: PageLook.GlassConfig) {
+        PageLook.glassConfigs(appDark: systemDark, opacity: effectiveOpacity)
+    }
 
     /// ⌥⌘G and the address bar button: Glass Mode on or off for the site of the current tab, remembered.
     func toggleGlass() {

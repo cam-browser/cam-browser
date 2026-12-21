@@ -233,8 +233,20 @@ enum PageLook {
     static var darkGlass = GlassConfig(fill: 0.2, lo: [60, 60, 62], hi: [150, 150, 152])            // dark app, dark page
     static var darkAppLightPage = GlassConfig(fill: 0.35, lo: [60, 60, 62], hi: [150, 150, 152])
     /// The pair for the app's appearance: for a light page, for a dark page (the script picks by the page's colour).
-    static func glassConfigs(appDark: Bool) -> (light: GlassConfig, dark: GlassConfig) {
-        appDark ? (darkAppLightPage, darkGlass) : (lightGlass, lightAppDarkPage)
+    static func glassConfigs(appDark: Bool, opacity: Double = 0.5) -> (light: GlassConfig, dark: GlassConfig) {
+        var (l, d) = appDark ? (darkAppLightPage, darkGlass) : (lightGlass, lightAppDarkPage)
+        let r = windowGlassRange(appDark: appDark, opacity: opacity)
+        l.lo = r.lo; l.hi = r.hi; d.lo = r.lo; d.hi = r.hi
+        return (l, d)
+    }
+    /// The darkest and lightest the window's glass looks at the user's glass setting (0 clear … 1 solid), over black and
+    /// white behind the window. Measured on macOS 27.3 at 0, .25, .5, .75 and 1 (linear within 5 levels), plus a margin.
+    static func windowGlassRange(appDark: Bool, opacity: Double) -> (lo: [Double], hi: [Double]) {
+        let o = min(1, max(0, opacity))
+        let lo = appDark ? 47 + 37 * o : 127 + 128 * o
+        let hi = appDark ? 201 - 117 * o : 255
+        let a = max(0, lo - 6), b = min(255, hi + 6)
+        return ([a, a, a + 2], [b, b, min(255, b + 1)])
     }
 
     /// Clears the page background before the first paint on sites in Glass Mode (no flash, no frame of white).
@@ -286,6 +298,10 @@ enum PageLook {
       const rgb = (c, a) => a == null || a >= .999 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${+a.toFixed(3)})`;
       G.run = () => {
         const t0 = performance.now(); const body = document.body; if (!body) return;
+        // Starting over (new page in a web app, theme switch): drop the last run's watchers and marks first.
+        if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect();
+        if (G.panes) document.querySelectorAll('[data-cam-pane],[data-cam-glass],[data-cam-ink]').forEach(e => { e.removeAttribute('data-cam-pane'); e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); });
+        G.fixedEls = [];
         const base = style('cam-glass-base');
         base.textContent = 'html:root:root,html:root>body{background-color:transparent!important;background-image:none!important}';
         const marks = style('cam-glass'), ink = style('cam-glass-ink');
@@ -321,7 +337,7 @@ enum PageLook {
           return false; };
         const VA = vw * vh;
         G.panes = new Map();                     // rule text → id, written once per colour and tier
-        const PANE = {page: [0, 0], wide: [.14, 0], card: [.3, 0], bar: [.42, 22], float: [.74, 22], field: [.66, 0]};
+        const PANE = {page: [0, 0], wide: [.12, 0], card: [.22, 0], bar: [.42, 22], float: [.74, 22], field: [.66, 0]};
         let blurs = 0;                           // frosted panes cost a blur each frame they move: a few at most
         const paneOf = (el, cs, c) => {
           const r = el.getBoundingClientRect(), area = r.width * r.height;
@@ -335,17 +351,30 @@ enum PageLook {
           if (area >= VA * .08 || r.width >= vw * .6) return 'wide';
           return 'card';
         };
-        const setPane = (el, c, kind) => {
-          const [a0, blur0] = PANE[kind]; let a = a0, blur = blur0;
+        // Cards stand apart by a 1 px edge light, like Apple's glass, not by more colour; a card inside a pane adds
+        // little of its own, so nested panes don't stack up to an opaque block.
+        const EDGE = Y(page) < .25 ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.45)';
+        G.fixedEls = G.fixedEls || [];
+        const setPane = (el, c, kind, nested, shadow) => {
+          let [a, blur] = PANE[kind];
+          if (nested && (kind === 'card' || kind === 'wide')) a = kind === 'card' ? .1 : .05;
           if (blur && el.dataset.camGlass !== kind && ++blurs > 6) { blur = 0; a = Math.min(.9, a + .14); }
           const alpha = Math.min(c[3], a);
-          let rule = `background-color:${rgb(c.slice(0, 3), alpha)}!important`;
-          if (blur) rule += `;-webkit-backdrop-filter:blur(${blur}px) saturate(1.5)!important;backdrop-filter:blur(${blur}px) saturate(1.5)!important`;
-          let id = G.panes.get(rule); if (id === undefined) { id = G.panes.size; G.panes.set(rule, id); }
-          G.writes.push([el, id, kind]);       // written after the walk: reads and writes never interleave
+          G.writes.push([el, c.slice(0, 3), kind, alpha, blur, kind === 'card' && shadow === 'none']);
           return alpha; };
         G.writes = [];
-        const applyWrites = () => { for (const [el, id, kind] of G.writes) { el.setAttribute('data-cam-pane', id); el.dataset.camGlass = kind; } G.writes = []; };
+        // Written after the walk, so reads and writes never interleave. Blur makes a containing block, which would
+        // pin a fixed menu or dialog inside to the bar: such a pane gets a denser colour instead of blur.
+        const applyWrites = () => {
+          for (const [el, c, kind, a0, blur0, edge] of G.writes) {
+            let a = a0, blur = blur0;
+            if (blur && G.fixedEls.some(f => f !== el && f.isConnected && el.contains(f))) { blur = 0; a = Math.min(.9, a + .14); }
+            let rule = `background-color:${rgb(c, a)}!important`;
+            if (blur) rule += `;-webkit-backdrop-filter:blur(${blur}px) saturate(1.5)!important;backdrop-filter:blur(${blur}px) saturate(1.5)!important`;
+            if (edge) rule += `;box-shadow:inset 0 0 0 1px ${EDGE}!important`;
+            let id = G.panes.get(rule); if (id === undefined) { id = G.panes.size; G.panes.set(rule, id); }
+            el.setAttribute('data-cam-pane', id); el.dataset.camGlass = kind; }
+          G.writes = []; };
         // Style sheets change only when a new rule appears: any rewrite makes WebKit restyle the whole page.
         let panesOut = -1;
         const writePanes = () => { if (G.panes.size === panesOut) return; panesOut = G.panes.size;
@@ -388,20 +417,21 @@ enum PageLook {
         // returns what's left, so new content is handled a few milliseconds per frame.
         const heal = (root, rest, budget = Infinity) => {
           const cands = [], t0 = performance.now();
-          const stack = rest || [[root, [glassLo, glassHi], false, false]];
+          const stack = rest || [[root, [glassLo, glassHi], false, false, !!(root.parentElement && root.parentElement.closest('[data-cam-pane]'))]];
           while (stack.length) {
             if (performance.now() - t0 > budget) break;
-            const [el, bgs, pic, overMedia] = stack.pop();
+            const [el, bgs, pic, overMedia, inPane] = stack.pop();
             if (MEDIA.test(el.tagName)) { addLayer(el); continue; }
             if (el.tagName === 'svg') continue;
             const cs = getComputedStyle(el);
             const painted = cs.backgroundImage !== 'none';
-            let under = bgs, onPic = pic || painted || (overMedia && (cs.position === 'absolute' || cs.position === 'fixed'));
+            if (cs.position === 'fixed') G.fixedEls.push(el);
+            let under = bgs, onPic = pic || painted || (overMedia && (cs.position === 'absolute' || cs.position === 'fixed')), paned = inPane;
             const c = rgba(cs.backgroundColor);
             if (painted) addLayer(el);
             if (c && c[3] > .02 && !painted && el !== body) {
               let kind = el.dataset.camGlass && PANE[el.dataset.camGlass] ? el.dataset.camGlass : paneOf(el, cs, c);
-              if (kind) { const a = setPane(el, c, kind); kind === 'page' ? clear++ : kind === 'float' || kind === 'bar' ? frost++ : soft++;
+              if (kind) { const a = setPane(el, c, kind, inPane, cs.boxShadow); if (a > 0) paned = true; kind === 'page' ? clear++ : kind === 'float' || kind === 'bar' ? frost++ : soft++;
                 under = bgs.map(b => mix(c, a, b)); if (a >= .6) onPic = false; }
               else { addLayer(el); under = c[3] >= .98 ? [c.slice(0, 3)] : bgs.map(b => mix(c, c[3], b)); if (c[3] >= .98) onPic = false; }
             }
@@ -412,18 +442,21 @@ enum PageLook {
             let media = false;
             for (let k = el.firstElementChild; k; k = k.nextElementSibling)
               if (/^(IMG|PICTURE|VIDEO|CANVAS)$/.test(k.tagName) && k.offsetWidth * k.offsetHeight > 4000) { media = true; break; }
-            for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic, media]);
+            for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic, media, paned]);
           }
           for (const [el, f, fg] of cands) { if (layered(el)) continue; setInk(el, f, fg); G.fixed++; }
           applyWrites(); writePanes(); writeInk();
           return stack.length ? stack : null;
         };
-        heal(body);
+        // What's in view first (the walk runs in page order, top first), at most ~30 ms, no partial flash; the rest
+        // follows a few milliseconds per frame.
+        let firstRest = heal(body, null, 30);
         G.ms = Math.round(performance.now() - t0);
         post({kind: 'glass', host: location.hostname, page, fill: G.fill, clear, frost, soft, fixed: G.fixed, healed: G.healed, ms: G.ms});
         // 5. Check with real pixels (done by Cam: it renders the page, reads each line's real background over the
         // darkest and lightest glass, and sends back the lines that still read badly). Only numbers leave the page.
-        G.boxes = keep => { if (keep && G.chk) return {lo: glassLo, hi: glassHi, boxes: keep.map(i => { const el = G.chk[i]; if (!el || !el.isConnected) return null;
+        G.boxes = keep => { if (document.querySelector('input[type=password]')) return null;   // never picture a sign-in page
+          if (keep && G.chk) return {lo: glassLo, hi: glassHi, boxes: keep.map(i => { const el = G.chk[i]; if (!el || !el.isConnected) return null;
               const nd = [...el.childNodes].find(n => n.nodeType === 3 && n.data.trim().length > 1); if (!nd) return null;
               const rg = document.createRange(); rg.selectNodeContents(nd); const r = rg.getClientRects()[0]; if (!r) return null;
               const c = rgba(getComputedStyle(el).color); if (!c) return null;
@@ -461,7 +494,7 @@ enum PageLook {
           addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => { const g = globalThis.__camGlass; if (g && g.on && g.askCheck) g.askCheck(); }, 400); }, {passive: true}); }
         G.askCheck = askCheck;
         // Content that arrives later: same checks, a frame at a time. A new page in a web app: start over.
-        let queue = new Set(), timer = 0, href = location.href, rest = null;
+        let queue = new Set(), timer = 0, href = location.href, rest = firstRest;
         // New content: a few milliseconds of work per frame, so scrolling never waits for it; a pixel check only when
         // text arrived in view.
         G.stat = G.stat || {flushes: 0, ms: 0, reruns: 0, items: 0};
@@ -483,8 +516,19 @@ enum PageLook {
           if (queue.size && !timer) timer = setTimeout(flush, 150);
         });
         G.observer.observe(body, {childList: true, subtree: true});
+        if (rest) timer = requestAnimationFrame(flush);
+        // A site switching its own light/dark theme (a class or attribute on <html>/<body>): start over, so no pane
+        // keeps the old theme's colour.
+        let themeT = 0;
+        // Sites also flip body classes for other reasons (scroll lock, menus): start over only if the text colour
+        // turned from dark to light or back.
+        const inkDark = () => Y(rgba(getComputedStyle(body).color) || [0, 0, 0]) < .4;
+        const wasDark = inkDark();
+        G.theme = new MutationObserver(() => { clearTimeout(themeT); themeT = setTimeout(() => { if (G.on && inkDark() !== wasDark) G.run(); }, 200); });
+        const THEME = ['class', 'data-theme', 'data-color-mode', 'data-color-scheme', 'data-dark-theme', 'data-light-theme', 'dark'];
+        G.theme.observe(de, {attributes: true, attributeFilter: THEME}); G.theme.observe(body, {attributes: true, attributeFilter: THEME});
       };
-      G.undo = keepGlobal => { G.on = false; if (G.observer) G.observer.disconnect();
+      G.undo = keepGlobal => { G.on = false; if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect();
         for (const id of ['cam-glass-base', 'cam-glass', 'cam-glass-ink']) document.getElementById(id)?.remove();
         document.querySelectorAll('[data-cam-glass],[data-cam-ink],[data-cam-pane]').forEach(e => { e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); e.removeAttribute('data-cam-pane'); });
         if (!keepGlobal) delete globalThis.__camGlass; };

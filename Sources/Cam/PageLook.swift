@@ -337,7 +337,7 @@ enum PageLook {
           return false; };
         const VA = vw * vh;
         G.panes = new Map();                     // rule text → id, written once per colour and tier
-        const PANE = {page: [0, 0], wide: [.12, 0], card: [.22, 0], bar: [.42, 22], float: [.74, 22], field: [.66, 0]};
+        const PANE = {page: [0, 0], wide: [.12, 0], card: [.22, 0], bar: [.42, 22], float: [.9, 26], field: [.66, 0]};
         let blurs = 0;                           // frosted panes cost a blur each frame they move: a few at most
         const paneOf = (el, cs, c) => {
           const r = el.getBoundingClientRect(), area = r.width * r.height;
@@ -358,6 +358,10 @@ enum PageLook {
         const setPane = (el, c, kind, nested, shadow) => {
           let [a, blur] = PANE[kind];
           if (nested && (kind === 'card' || kind === 'wide')) a = kind === 'card' ? .1 : .05;
+          // A surface far from the glass (a dark section on light glass, a light one on dark glass, a brand colour)
+          // keeps most of its colour: it turns into tinted glass, and the text drawn for it still reads.
+          const gY = (Y(glassLo) + Y(glassHi)) / 2;
+          if (kind !== 'page' && (Math.abs(Y(c) - gY) > .35 || chroma(toLab(c)) > .09)) a = Math.max(a, .82);
           if (blur && el.dataset.camGlass !== kind && ++blurs > 6) { blur = 0; a = Math.min(.9, a + .14); }
           const alpha = Math.min(c[3], a);
           G.writes.push([el, c.slice(0, 3), kind, alpha, blur, kind === 'card' && shadow === 'none']);

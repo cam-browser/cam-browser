@@ -13,7 +13,7 @@
 
 ## Coming from Arc? You'll feel at home.
 
-New in **0.2**: the things you'd miss most from Arc, and one step that brings yours over.
+New in **0.2**: the things you'd miss most from Arc.
 
 [![Cam's clear glass window over a colourful desktop, with a play button. Click to watch the film.](docs/video.webp)](https://cam-browser.github.io/#video)
 
@@ -29,7 +29,7 @@ New in **0.2**: the things you'd miss most from Arc, and one step that brings yo
 | **Split View** | ⌥-click a link to open it beside the page. |
 | **Peek** | ⇧-click a link to look at it over the page. Esc lets it go. |
 | **Tidy Tabs and the archive** | Open tabs sorted into folders on your Mac; tabs you stopped looking at put away, if you want. |
-| **Arc import** | Your spaces, pinned tabs, folders, bookmarks, history and extensions. [How to move over](#coming-from-arc) |
+| **Import** | Bookmarks and history from Safari, Chrome, Firefox and other browsers; extensions from Chrome-family browsers. [How to move over](#coming-from-arc) |
 
 | Split View | Peek | Command bar |
 |---|---|---|
@@ -51,7 +51,7 @@ Or install it with one command in Terminal:
 curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/install.sh | bash
 ```
 
-- **Real Liquid Glass.** The window takes the colour of the page. One slider goes from frosted to fully clear.
+- **Real Liquid Glass.** The window takes the colour of the page. One slider goes from frosted to fully clear. **Glass Mode** (⌥⌘G) turns a site's own background into glass too, so your desktop shows through the page.
 - **AI on your Mac.** Spark answers questions about the page with Apple Intelligence: free, and nothing leaves your Mac. Claude, OpenAI or a local model work too.
 - **Private by default.** Common ads and trackers blocked, cookie banners rejected, links cleaned, no telemetry. Passwords open with Touch ID.
 - **Native and small.** Swift and WebKit, no Electron, no Chromium. Opens in under half a second and runs many of your Chrome extensions.
@@ -73,15 +73,12 @@ curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/instal
 
 Cam is built for people who like how Arc feels: tabs down the side, a calm window, the page in front.
 
-1. Install Cam and open it. The short setup has an **Import** step; if Arc is on your Mac, it is in the list.
-2. Choose **Arc**. Cam reads Arc's files on your Mac (nothing is uploaded) and brings over:
-   - your **spaces**, with the same names, and in each one its **pinned tabs** and **folders** (a folder inside a
-     folder is flattened into the outer one),
-   - the **favorites** above your spaces: they become Favorites in Cam,
-   - your **bookmarks** and **history**.
-
-   Tabs that weren't pinned ("Today") are not brought over. Importing again adds only what isn't in Cam yet.
-3. Open **Settings → Extensions → Import from Chrome, Helium, Arc, Brave or Edge…** to bring the extensions you use.
+1. Install Cam and open it. The short setup has an **Import** step for bookmarks and history from Safari, Chrome,
+   Firefox and other browsers on your Mac (nothing is uploaded).
+2. Cam can't read Arc's own files, so spaces and pinned tabs are set up by hand: make a space (the icons at the bottom
+   of the sidebar), open your sites and pin them. If you have a bookmarks file exported from Arc (HTML),
+   **Settings → Import** reads it.
+3. Open **Settings → Extensions → Import from Chrome, Helium, Brave or Edge…** to bring the extensions you use.
    Cam shows what each one can access before adding it. Most work; ones that need Chrome-only features may not.
 4. Passwords: if you have them as a CSV file (for example from Chrome, Firefox or Apple Passwords), use **Settings → Import** in Cam.
 
@@ -181,8 +178,10 @@ settings stay as they are.
 
 ### The glass and the tabs
 
-- **Liquid Glass window** that takes the page's colour; opacity slider, night glass, darkens light
-  pages in Dark Mode.
+- **Liquid Glass window** that takes the page's colour; opacity slider, night glass.
+- **Glass Mode** (⌥⌘G, or the cube in the address bar), per site: the page's own background, cards and bars turn into
+  glass. Text is checked against what is really behind it and re-inked in its own colour when it needs it. Photos,
+  video and coloured buttons stay as they are.
 - **Tabs your way**: vertical sidebar (resizable) or horizontal top bar (⌥⌘T); session restore; idle
   tabs go to sleep; a tab memory panel shows which tab uses how much memory and CPU; unread badges;
   ⌃Tab goes back to the tab you were on before.
@@ -198,7 +197,7 @@ settings stay as they are.
 
 ### Extensions, privacy and passwords
 
-- **Extensions**: bring the extensions you use in Chrome, Helium, Arc, Brave or Edge, or the Safari
+- **Extensions**: bring the extensions you use in Chrome, Helium, Brave or Edge, or the Safari
   extensions that came with your Mac apps. They run on Apple's WebKit extension engine (the one Safari
   uses); Cam shows what each one can access before adding it.
 - **Private tabs** (⌘⇧N): in-memory cookies and storage, nothing saved to history or sent to AI.
@@ -225,9 +224,11 @@ settings stay as they are.
   click and keeps it hidden on that site; Copy Link (⇧⌘C) or as Markdown (⌥⇧⌘C); Capture Page (⇧⌘2) puts a picture
   of the page on the clipboard; right-click Back or Forward for the tab's history, right-click Reload to reload
   without cache or clear that site's cookies.
+- **Address bar** shows only the site, so a long address can't hide where you are; Settings → General can show the
+  full address. **Paste and Match Style** (⌥⇧⌘V) pastes text without its old formatting.
 - **Favorites** above the tabs (icons in the sidebar, named chips in the top bar): right-click a tab, drag it there or press ⌘D; history suggestions, most-visited tiles, downloads list, find in page, zoom.
-- **Import** bookmarks and history from Safari, Chrome, Arc, Dia, Helium, Brave, Edge, Opera, Vivaldi, Firefox and Zen;
-  from Arc also spaces, pinned tabs and folders.
+- **Import** bookmarks and history from Safari, Chrome, Dia, Helium, Brave, Edge, Opera, Vivaldi, Firefox and Zen,
+  or from a bookmarks HTML file.
 - **Agent control** (off by default): AI agents such as Claude Desktop, Claude Code
   or Cursor can open pages, read, click and type in Cam through a local MCP server.
 - Small: the app is about 3.8 MB.

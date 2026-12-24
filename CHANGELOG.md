@@ -1,11 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.2.5
 
-- **Glass Mode** (⌥⌘G, or the cube in the address bar): the site's own background becomes Cam's frosted Liquid Glass,
-  remembered per site. Text that would get harder to read on the glass gets a darker or lighter ink of the same colour.
-- **Dark Mode for light sites** works a new way: colours keep their hue and only get darker or lighter, text stays easy to
-  read, and photos and videos are left as they are. The old way turned pages negative and then turned pictures back.
+- **Glass Mode** (⌥⌘G, the cube in the address bar, or "Glass Mode" in the command bar): the site's own background turns
+  into Cam's glass, so your desktop shows through the page the way it does through the sidebar. Cards, bars and menus
+  become panes of the same glass; photos, video and coloured buttons stay as they are. Remembered per site.
+  - Text is checked against what is really behind it and gets a darker or lighter ink of its own colour when it needs one.
+    The picture Cam takes for that check stays in memory, is never saved or sent, and isn't taken in private tabs or on
+    sign-in pages.
+  - The clearer you set Cam's glass, the more of the page's own tone stays on it, so text stays readable over any desktop.
+  - Known limits: with the glass set fully clear, windows behind Cam show through a page as they are. Some pages keep a
+    line or two that reads worse than without Glass Mode (rotating banners, sale badges).
+- **Light and Dark**: pages now follow your Mac. Before, a dark page could keep Cam's window dark and so stay dark after
+  the Mac turned light. Sites that only pick their theme while loading (YouTube) are reloaded a moment after the switch,
+  never while something plays, while you type, or on a page that came from a form.
+- **"Darken pages in Dark Mode" is gone for now.** It turned pages negative; a better way is being worked on.
+- **Full address**: Settings → General → "Show the full address in the address bar" shows what follows the site name
+  too. The site always stays whole; a long address is cut at its end.
+- **Paste and Match Style** (⌥⇧⌘V, Edit menu): pasted text takes the style of the text around it, in pages and in
+  Cam's own fields.
+- **Import**: Arc is no longer offered as a source for bookmarks, history, spaces or extensions. A bookmarks file
+  exported as HTML still imports from Settings → Import.
 
 ## 0.2.4
 

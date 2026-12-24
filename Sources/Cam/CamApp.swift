@@ -75,6 +75,11 @@ struct CamApp: App {
                 Button("Ask About This Page") { model.askOpen = true; model.askFocusRequest += 1 }
                     .keyboardShortcut("j")
             }
+            CommandGroup(after: .pasteboard) {
+                // macOS's own shortcut. Pages and text fields both answer it: the pasted text takes the style around it.
+                Button("Paste and Match Style") { NSApp.sendAction(#selector(NSTextView.pasteAsPlainText(_:)), to: nil, from: nil) }
+                    .keyboardShortcut("v", modifiers: [.command, .option, .shift])
+            }
             CommandGroup(replacing: .saveItem) {}
             CommandGroup(replacing: .printItem) {
                 Button("Print…") { model.printPage() }

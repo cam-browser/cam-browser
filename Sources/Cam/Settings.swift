@@ -76,6 +76,8 @@ struct GeneralSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Pop a playing video out when I leave its tab", isOn: Binding(get: { TabSettings.shared.autoPiP },
                                                                                       set: { TabSettings.shared.autoPiP = $0 }))
+                Toggle("Show the full address in the address bar", isOn: Binding(get: { TabSettings.shared.fullAddress },
+                                                                                  set: { TabSettings.shared.fullAddress = $0 }))
             }
             Section("Search") {
                 Picker("Search engine", selection: Binding(get: { SearchSettings.shared.engine },
@@ -421,7 +423,7 @@ struct ImportSettings: View {
                 Button("Import Bookmarks HTML File…") {
                     if let n = Importer.importBookmarksHTMLFile(into: model) { draft.importStatus = L("Imported \(n) bookmarks.") }
                 }
-                Text("Safari: File → Export → Bookmarks. Firefox: Bookmarks → Manage → Export. Arc and Chrome can export too.")
+                Text("Safari: File → Export → Bookmarks. Firefox: Bookmarks → Manage → Export. Chrome can export too.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Passwords") {
@@ -480,7 +482,6 @@ struct ImportControls: View {
         var parts: [String] = []
         if draft.importBookmarks { parts.append(L("\(r.bookmarks) new bookmarks")) }
         if draft.importHistory { parts.append(L("\(r.history) new history items")) }
-        if r.pinned > 0 { parts.append(L("\(r.pinned) pinned tabs in \(r.spaces) spaces")) }
         draft.importStatus = parts.joined(separator: ", ") + (r.problems.isEmpty ? "" : "\n⚠️ " + r.problems.joined(separator: "\n"))
         draft.importBlocked = r.problems.contains { $0.contains("Full Disk Access") }
     }

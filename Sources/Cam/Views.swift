@@ -613,6 +613,16 @@ struct ContentView: View {
         return u.port.map { "\(name):\($0)" } ?? name
     }
 
+    /// With "Show the full address" on: what follows the site (path, query, fragment), as the page's address has it
+    /// (still percent-encoded: decoding could put look-alike or right-to-left characters in the bar).
+    private func shownPath(_ tab: Tab?) -> String {
+        guard TabSettings.shared.fullAddress, let u = tab?.url, let c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return "" }
+        var rest = c.percentEncodedPath == "/" ? "" : c.percentEncodedPath
+        if let q = c.percentEncodedQuery, !q.isEmpty { rest += "?" + q }
+        if let f = c.percentEncodedFragment, !f.isEmpty { rest += "#" + f }
+        return rest
+    }
+
     private func addressField(tab: Tab?) -> some View {
         HStack(spacing: 6) {
             Image(systemName: tab?.url?.scheme == "https" ? "lock.fill" : (isInsecure(tab?.url) ? "exclamationmark.triangle.fill" : "magnifyingglass"))
@@ -630,9 +640,16 @@ struct ContentView: View {
                 .foregroundStyle(site == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.clear))
                 .overlay(alignment: .leading) {
                     if let site {
-                        Text(site).font(.system(size: 13)).lineLimit(1).truncationMode(.head)
-                            .padding(.trailing, 42)
-                            .allowsHitTesting(false).accessibilityHidden(true)
+                        // The site always gets its room first and is cut at the front if it must be; the rest of the
+                        // address takes what is left and is cut at the end. So a long path can never push the site out,
+                        // and a long fake host still shows its real ending.
+                        HStack(spacing: 0) {
+                            Text(site).lineLimit(1).truncationMode(.head).layoutPriority(1)
+                            Text(shownPath(tab)).lineLimit(1).truncationMode(.tail).foregroundStyle(.secondary)
+                        }
+                        .font(.system(size: 13))
+                        .padding(.trailing, 42)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
                 .focused($addressFocused)

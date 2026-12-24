@@ -93,7 +93,7 @@ private struct TourCard {
                  hint: "already on", art: { $0.shield() }),
         TourCard(title: "touch to *sign in*.", body: "Passwords live in an encrypted vault on this Mac. Touch ID fills them in.",
                  hint: "Settings → Import brings your old ones", art: { $0.password() }),
-        TourCard(title: "bring your *extensions*.", body: "Add them from Chrome, Arc, Brave, Edge or Safari. Many work, a few Chrome-only ones don't.",
+        TourCard(title: "bring your *extensions*.", body: "Add them from Chrome, Brave, Edge or Safari. Many work, a few Chrome-only ones don't.",
                  keys: ["⌘", ","], chord: (",", .command), hint: "then Extensions", art: { $0.extensions() }),
         TourCard(title: "let an agent *drive*.", body: "Connect Claude or another AI agent and watch it use Cam. Off until you turn it on.",
                  keys: ["⌘", ","], chord: (",", .command), hint: "then Agents", art: { $0.agent() }),

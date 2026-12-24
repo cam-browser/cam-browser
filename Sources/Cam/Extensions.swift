@@ -6,7 +6,7 @@ import WebKit
 // Chrome extensions are Web Extensions too, so most of them run here unchanged.
 //
 // Sources:
-//   • Chrome-family browsers on this Mac (Chrome, Helium, Arc, Brave, Edge…): their installed
+//   • Chrome-family browsers on this Mac (Chrome, Helium, Brave, Edge…): their installed
 //     extensions are already unpacked under <profile>/Extensions/<id>/<version>/ — Cam copies them.
 //   • Safari web extensions that ship inside Mac apps (found with `pluginkit`) — used in place.
 //   • Any unpacked extension folder.
@@ -612,7 +612,7 @@ struct ExtensionSettings: View {
         Form {
             Section {
                 if manager.items.isEmpty {
-                    Text("No extensions yet. Bring the ones you use in Chrome, Helium, Arc, Brave or Edge, or Safari extensions that came with your Mac apps.")
+                    Text("No extensions yet. Bring the ones you use in Chrome, Helium, Brave or Edge, or Safari extensions that came with your Mac apps.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 ForEach(manager.items) { item in
@@ -636,7 +636,7 @@ struct ExtensionSettings: View {
             } header: { Text("Installed") }
 
             Section("Add") {
-                Button("Import from Chrome, Helium, Arc, Brave or Edge…") {
+                Button("Import from Chrome, Helium, Brave or Edge…") {
                     Task { await showPicker(L("Extensions in your other browsers"), ExtensionManager.chromeFamilyCandidates) }
                 }
                 Button("Add Safari Extensions from Your Apps…") {

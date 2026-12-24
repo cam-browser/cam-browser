@@ -408,58 +408,6 @@ extension BrowserModel {
         return true
     }
 
-    /// Arc's spaces become Cam spaces with the same names; their pinned tabs and folders come along,
-    /// asleep. Importing again adds only what isn't there yet. Returns (spaces touched, tabs added).
-    func importArc(_ layout: ArcLayout) -> (Int, Int) {
-        var touched = 0, added = 0
-        for arc in layout.spaces.prefix(20) where !arc.items.isEmpty && added < 400 {
-            var before = added
-            let space: Space
-            let name = String(arc.name.prefix(40))           // the same cut when matching and when making it
-            if let existing = spaces.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
-                space = existing
-            } else {
-                var s = Space(name: name, symbol: arc.emoji.flatMap { $0.isEmpty ? nil : String($0.prefix(2)) } ?? "square.stack.3d.up.fill")
-                if !s.isEmoji, NSImage(systemSymbolName: s.symbol, accessibilityDescription: nil) == nil { s.symbol = "circle.fill" }
-                spaces.append(s)
-                space = s
-                before -= 1          // a new space counts even if every tab was already somewhere
-            }
-            var have = Set(tabs(in: space.id).filter(\.pinned).compactMap { ($0.pinnedURL ?? $0.url)?.absoluteString })
-            func add(_ l: ArcLayout.Link, folder: UUID?) {
-                guard added < 400, !have.contains(l.url), let u = URL(string: l.url) else { return }
-                have.insert(l.url)
-                let t = Tab(configuration: configuration(forSpace: space.id), restoring: u,
-                            title: l.title.isEmpty ? (u.host ?? l.url) : l.title, space: space.id, isolated: space.isolated)
-                t.pinned = true
-                t.pinnedURL = u
-                t.pinnedTitle = t.title
-                t.folderID = folder
-                wire(t)
-                tabs.append(t)
-                if !t.noExtensions { ExtensionManager.shared.tabOpened(t) }
-                added += 1
-            }
-            for item in arc.items {
-                switch item {
-                case .tab(let l): add(l, folder: nil)
-                case .folder(let f):
-                    let name = String(f.name.prefix(40))
-                    var folder = folders(in: space.id).first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
-                    if folder == nil {
-                        var nf = TabFolder(spaceID: space.id, name: name)
-                        nf.collapsed = true
-                        folders.append(nf)
-                        folder = nf
-                    }
-                    f.tabs.forEach { add($0, folder: folder?.id) }
-                }
-            }
-            if added > before { touched += 1 }
-        }
-        return (touched, added)
-    }
-
     static func askName(title: String, value: String, button: String) -> String? {
         let a = NSAlert()
         a.messageText = title

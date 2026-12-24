@@ -451,10 +451,12 @@ enum PageLook {
         // One walk, resumable: `heal(root)` starts it, `heal(null, stack)` goes on; it stops after `budget` ms and
         // returns what's left, so new content is handled a few milliseconds per frame.
         // Nothing of the page is drawn under this layer (only <body>/<html>), or it sits below the normal flow.
-        const underAll = (el, cs) => { if (+cs.zIndex < 0) return true;
+        const underAll = el => { const cs = getComputedStyle(el); if (+cs.zIndex < 0) return true;
           const l = document.elementsFromPoint(vw / 2, vh / 2), i = l.indexOf(el);
           if (i < 0) return (+cs.zIndex || 0) <= 0 && cs.pointerEvents === 'none';
-          return l.slice(i + 1).every(e => e === body || e === de); };
+          // Whatever lies under it is its own wrapper or paints nothing.
+          return l.slice(i + 1).every(e => { if (e === body || e === de || e.contains(el)) return true;
+            const s = getComputedStyle(e), c = rgba(s.backgroundColor); return (!c || c[3] < .05) && s.backgroundImage === 'none'; }); };
         const heal = (root, rest, budget = Infinity) => {
           const cands = [], t0 = performance.now();
           const sheetOf = e => { for (let a = e; a && a !== body; a = a.parentElement) { if (a.dataset.camSheet) return true; } return false; };
@@ -475,16 +477,19 @@ enum PageLook {
             // background (Gmail paints its page that way), which turns to glass like any page. Otherwise: a sheet's
             // backdrop (a dimming scrim), which stays as drawn together with the card inside it.
             let backdrop = false;
-            if (!inSheet && cs.position === 'fixed' && cs.visibility !== 'hidden' && +cs.opacity > .05) { const q = el.getBoundingClientRect();
-              if (q.width * q.height >= VA * .7) { const c0 = rgba(cs.backgroundColor);
-                if (c0 && c0[3] >= .95 && cs.backgroundImage === 'none' && underAll(el, cs)) backdrop = true;
-                else { inSheet = true; G.sheets.push(el); } } }
+            if (cs.position === 'fixed' && cs.visibility !== 'hidden' && +cs.opacity > .05) { const q = el.getBoundingClientRect();
+              if (q.width * q.height >= VA * .7) { const c0 = rgba(cs.backgroundColor), solid = c0 && c0[3] >= .95 && cs.backgroundImage === 'none';
+                const paints = (c0 && c0[3] > .05) || cs.backgroundImage !== 'none' || (cs.backdropFilter || cs.webkitBackdropFilter || 'none') !== 'none';
+                if (solid && underAll(el)) backdrop = true;                  // the page's own background
+                else if (paints && !inSheet) { inSheet = true; G.sheets.push(el); }   // a scrim; a clear wrapper is neither
+              } }
             let under = bgs, onPic = pic || painted || (overMedia && (cs.position === 'absolute' || cs.position === 'fixed')), paned = inPane;
             const c = rgba(cs.backgroundColor);
             if (painted) addLayer(el);
             if (c && c[3] > .02 && !painted && el !== body) {
               let kind = backdrop ? (same(c, page) || Math.abs(Y(c) - Y(page)) < .08 ? 'page' : 'wide')
                 : el.dataset.camGlass && PANE[el.dataset.camGlass] ? el.dataset.camGlass : paneOf(el, cs, c, inSheet && !G.sheets.includes(el));
+              if (backdrop) inSheet = false;                        // what sits on the page background is page content
               // A full-screen dimming layer itself stays as drawn: it's the site's own backdrop.
               if (kind && G.sheets.includes(el)) kind = null;
               // The site's own see-through bars and frosted layers (35-95 % opaque, pinned or with a blur of their

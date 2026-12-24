@@ -1015,8 +1015,10 @@ struct OpacityPanel: View {
                 DispatchQueue.main.async { model.askToClearData() }
             }
             .controlSize(.small)
-            Toggle("Darken pages in Dark Mode", isOn: $model.adaptiveDark)
-                .font(.system(size: 12))
+            if BrowserModel.adaptiveDarkShipped {
+                Toggle("Darken pages in Dark Mode", isOn: $model.adaptiveDark)
+                    .font(.system(size: 12))
+            }
             Text("🌙 Night glass: toggle it with the moon button below. In Dark Mode the glass darkens too.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)

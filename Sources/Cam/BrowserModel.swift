@@ -419,14 +419,26 @@ final class BrowserModel {
     }
     var nightFactor: Double { nightOn ? 1 : 0 }
     /// Follows macOS Light/Dark appearance.
-    var systemDark = false { didSet { if systemDark != oldValue { applyDarkPages() } } }
+    var systemDark = false { didSet { if systemDark != oldValue { applyPageAppearance(); applyDarkPages() } } }
+
+    /// What pages are told by `prefers-color-scheme`: the Mac's (or Cam's chosen) Light/Dark, and nothing else.
+    /// Cam's own interface takes its ink from the glass colour (`glassIsDark`), which follows the page; if pages
+    /// inherited that, a dark page kept the window dark and so kept itself dark after the Mac turned light.
+    func applyPageAppearance(to tab: Tab? = nil) {
+        let look = NSAppearance(named: systemDark ? .darkAqua : .aqua)
+        for t in tab.map({ [$0] }) ?? (tabs + [peek].compactMap { $0 }) where t.webView.appearance?.name != look?.name {
+            t.webView.appearance = look
+        }
+    }
     /// In Dark Mode, darken light pages that have no dark design of their own (adaptive dark: hue kept, photos untouched).
     /// Saved, on by default. Takes over the old "forceDarkPages" choice.
     var adaptiveDark: Bool = UserDefaults.standard.object(forKey: "adaptiveDark") as? Bool
         ?? UserDefaults.standard.object(forKey: "forceDarkPages") as? Bool ?? true {
         didSet { UserDefaults.standard.set(adaptiveDark, forKey: "adaptiveDark"); applyDarkPages() }
     }
-    var darkPagesActive: Bool { systemDark && adaptiveDark }
+    /// Adaptive dark is on hold (not shipped yet): its code stays, but it never runs and its toggle is hidden.
+    static let adaptiveDarkShipped = false
+    var darkPagesActive: Bool { Self.adaptiveDarkShipped && systemDark && adaptiveDark }
 
     /// New page loads get it from a user script; open tabs are updated right away.
     /// All page scripts in one place, so turning one feature off never drops another.
@@ -540,15 +552,20 @@ final class BrowserModel {
     /// The web view's own background: none in Glass Mode (Cam's frosted glass shows behind the page).
     func setGlass(_ on: Bool, for tab: Tab) {
         if !on { tab.glassPageColor = nil; tab.glassFill = nil }
-        guard tab.glassOn != on else { return }
+        let changed = tab.glassOn != on
         tab.glassOn = on
+        // Written every time, not only on change: a tab that slept has a new web view, and a page that moved to
+        // another web process (a cross-site redirect, as when Gmail opens) starts over with its own white background.
         tab.webView.setValue(!on, forKey: "drawsBackground")
         tab.webView.underPageBackgroundColor = on ? .clear : nil
-        if !on { tab.refreshPageColor() }
+        if changed, !on { tab.refreshPageColor() }
     }
 
     /// A new page is about to be drawn in this tab: give it Glass Mode (or take it away) before its first frame.
     func lookCommitted(_ tab: Tab) {
+        applyPageAppearance(to: tab)
+        // A new page: the last page's colour no longer says anything about this one.
+        if tab.glassOn { tab.glassPageColor = nil; tab.glassFill = nil }
         setGlass(LookMemory.shared.glass(tab.webView.url?.host), for: tab)
     }
     @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
@@ -841,6 +858,7 @@ final class BrowserModel {
     }
 
     func wire(_ tab: Tab) {
+        applyPageAppearance(to: tab)
         tab.uiDelegate = uiDelegate
         tab.navigationDelegate = navHandler
         tab.onTitleChange = { [weak self] in self?.updateDockBadge() }

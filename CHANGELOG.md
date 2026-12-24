@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Import**: Arc is no longer offered as a source for bookmarks, history, spaces or extensions. A bookmarks file
+  exported as HTML still imports from Settings → Import.
+
 ## 0.2.4
 
 - **Passwords**: with both password offers turned off, or no password saved, Cam no longer touches its Keychain item,

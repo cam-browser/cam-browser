@@ -450,6 +450,11 @@ enum PageLook {
         const addLayer = el => { const q = el.getBoundingClientRect(); if (q.width * q.height > 4000) G.layers.push([el, {left: q.left + scrollX, right: q.right + scrollX, top: q.top + scrollY, bottom: q.bottom + scrollY}]); };
         // One walk, resumable: `heal(root)` starts it, `heal(null, stack)` goes on; it stops after `budget` ms and
         // returns what's left, so new content is handled a few milliseconds per frame.
+        // Nothing of the page is drawn under this layer (only <body>/<html>), or it sits below the normal flow.
+        const underAll = (el, cs) => { if (+cs.zIndex < 0) return true;
+          const l = document.elementsFromPoint(vw / 2, vh / 2), i = l.indexOf(el);
+          if (i < 0) return (+cs.zIndex || 0) <= 0 && cs.pointerEvents === 'none';
+          return l.slice(i + 1).every(e => e === body || e === de); };
         const heal = (root, rest, budget = Infinity) => {
           const cands = [], t0 = performance.now();
           const sheetOf = e => { for (let a = e; a && a !== body; a = a.parentElement) { if (a.dataset.camSheet) return true; } return false; };
@@ -466,12 +471,20 @@ enum PageLook {
             const painted = cs.backgroundImage !== 'none';
             if (cs.position === 'fixed') G.fixedEls.push(el);
             let inSheet = inSheet0;
-            if (!inSheet && cs.position === 'fixed' && cs.visibility !== 'hidden' && +cs.opacity > .05) { const q = el.getBoundingClientRect(); if (q.width * q.height >= VA * .7) { inSheet = true; G.sheets.push(el); } }
+            // A fixed layer over the whole view is one of two things. Solid and under everything: the page's own
+            // background (Gmail paints its page that way), which turns to glass like any page. Otherwise: a sheet's
+            // backdrop (a dimming scrim), which stays as drawn together with the card inside it.
+            let backdrop = false;
+            if (!inSheet && cs.position === 'fixed' && cs.visibility !== 'hidden' && +cs.opacity > .05) { const q = el.getBoundingClientRect();
+              if (q.width * q.height >= VA * .7) { const c0 = rgba(cs.backgroundColor);
+                if (c0 && c0[3] >= .95 && cs.backgroundImage === 'none' && underAll(el, cs)) backdrop = true;
+                else { inSheet = true; G.sheets.push(el); } } }
             let under = bgs, onPic = pic || painted || (overMedia && (cs.position === 'absolute' || cs.position === 'fixed')), paned = inPane;
             const c = rgba(cs.backgroundColor);
             if (painted) addLayer(el);
             if (c && c[3] > .02 && !painted && el !== body) {
-              let kind = el.dataset.camGlass && PANE[el.dataset.camGlass] ? el.dataset.camGlass : paneOf(el, cs, c, inSheet && !G.sheets.includes(el));
+              let kind = backdrop ? (same(c, page) || Math.abs(Y(c) - Y(page)) < .08 ? 'page' : 'wide')
+                : el.dataset.camGlass && PANE[el.dataset.camGlass] ? el.dataset.camGlass : paneOf(el, cs, c, inSheet && !G.sheets.includes(el));
               // A full-screen dimming layer itself stays as drawn: it's the site's own backdrop.
               if (kind && G.sheets.includes(el)) kind = null;
               // The site's own see-through bars and frosted layers (35-95 % opaque, pinned or with a blur of their

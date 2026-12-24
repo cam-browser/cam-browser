@@ -50,7 +50,7 @@ struct OnboardingView: View {
         switch model.onboardingStep {
         case 0: return L("A clear, quiet browser for your Mac.")
         case 1: return L("Spark, your AI helper, works with the AI you choose.")
-        case 2: return L("Bring your bookmarks and history, and your spaces from Arc.")
+        case 2: return L("Bring your bookmarks and history.")
         default: return L("Permissions, all in one place.")
         }
     }

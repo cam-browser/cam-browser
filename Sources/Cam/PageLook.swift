@@ -608,6 +608,19 @@ enum PageLook {
     """#
     }
 
+    /// How the page looks right now and whether a reload would cost the user something: [brightness of the page
+    /// (0–1), media is playing, text is being typed]. Run after `coreJS`.
+    static let themeProbeJS = #"""
+      const K = globalThis.__cam, g = globalThis.__camGlass; let c = g && g.on && g.page ? g.page : null;
+      if (!c) for (const el of document.elementsFromPoint(innerWidth / 2, innerHeight / 2)) {
+        const b = K.rgba(getComputedStyle(el).backgroundColor); if (b && b[3] >= .5) { c = b; break; } }
+      if (!c) { const b = document.body && K.rgba(getComputedStyle(document.body).backgroundColor); c = b && b[3] >= .5 ? b : [255, 255, 255]; }
+      const media = [...document.querySelectorAll('video,audio')].some(m => !m.paused && !m.ended);
+      const a = document.activeElement;
+      const typing = !!a && ((/^(INPUT|TEXTAREA)$/.test(a.tagName) && (a.value || '').length > 0) || a.isContentEditable);
+      return [K.Y(c), media ? 1 : 0, typing ? 1 : 0];
+    """#
+
     static let glassOffJS = "globalThis.__camGlassWanted = false; globalThis.__camGlass && globalThis.__camGlass.undo();"
     static let darkOffJS = "globalThis.__camDark && globalThis.__camDark.undo();"
 
@@ -629,9 +642,21 @@ enum PageLook {
     private(set) var glassSites: Set<String>
     /// Hosts seen to need adaptive dark: they start dark before the first paint next time.
     private(set) var darkHosts: [String]
+    /// Hosts whose look stayed the same after a reload in the other appearance: they have one theme (or the user
+    /// chose one there), so a Light/Dark switch never reloads them again.
+    private(set) var oneThemeHosts: [String]
     private init() {
         glassSites = Set(d.stringArray(forKey: "glassSites") ?? [])
         darkHosts = d.stringArray(forKey: "adaptiveDarkHosts") ?? []
+        oneThemeHosts = d.stringArray(forKey: "oneThemeHosts") ?? []
+    }
+    func hasOneTheme(_ host: String) -> Bool { oneThemeHosts.contains(host) }
+    func noteOneTheme(_ host: String, _ one: Bool) {
+        let had = oneThemeHosts.contains(host)
+        if one == had { return }
+        if one { oneThemeHosts.insert(host, at: 0); if oneThemeHosts.count > 600 { oneThemeHosts.removeLast() } }
+        else { oneThemeHosts.removeAll { $0 == host } }
+        d.set(oneThemeHosts, forKey: "oneThemeHosts")
     }
     static func site(_ host: String) -> String { Vault.site(host) }
     func glass(_ host: String?) -> Bool { host.map { glassSites.contains(Self.site($0)) } ?? false }

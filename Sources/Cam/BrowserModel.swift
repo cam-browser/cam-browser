@@ -58,6 +58,9 @@ final class Tab: Identifiable {
     var loginFormPresent = false
     /// The vault filled this page: the control port may not read it until the next navigation.
     var vaultFilledSinceNav = false
+    /// How the page in view was asked for ("GET", "POST"…): a page that came from a submitted form is never
+    /// reloaded by Cam on its own (that would send the form again).
+    @ObservationIgnored var lastMainFrameMethod = "GET"
     /// An agent ran script on this page (/eval): no autofill until the next navigation,
     /// so a planted listener can't catch the password.
     var agentScriptedSinceNav = false
@@ -419,7 +422,49 @@ final class BrowserModel {
     }
     var nightFactor: Double { nightOn ? 1 : 0 }
     /// Follows macOS Light/Dark appearance.
-    var systemDark = false { didSet { if systemDark != oldValue { applyPageAppearance(); applyDarkPages() } } }
+    var systemDark = false { didSet { if systemDark != oldValue { applyPageAppearance(); applyDarkPages(); reloadPagesThatMissedTheSwitch() } } }
+    @ObservationIgnored private let launchedAt = CACurrentMediaTime()
+
+    /// Many sites pick their light or dark theme once, while loading (YouTube, sites that read the setting in
+    /// script), and never look again. A little after the Mac changes, every open page that still looks like the
+    /// old appearance is reloaded, so it comes back in the new one. Never while media plays, while text is being
+    /// typed, or on a page that came from a submitted form; a site that looks the same after the reload has one
+    /// theme and is remembered, so it isn't reloaded again.
+    func reloadPagesThatMissedTheSwitch() {
+        guard CACurrentMediaTime() - launchedAt > 8 else { return }            // not the first reading at launch
+        let dark = systemDark
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.systemDark == dark else { return }
+                for tab in self.tabs + [self.peek].compactMap({ $0 }) where !tab.isAsleep && !tab.webView.isLoading {
+                    guard let url = tab.webView.url, let host = url.host, ["http", "https"].contains(url.scheme ?? ""),
+                          tab.lastMainFrameMethod == "GET", !LookMemory.shared.hasOneTheme(host) else { continue }
+                    self.themeProbe(tab) { [weak self, weak tab] lum, busy in
+                        guard let self, let tab, self.systemDark == dark, !busy, Self.looksWrong(lum, dark: dark) else { return }
+                        tab.webView.reload()
+                        // Did the reload change anything? If not, this site has one theme.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self, weak tab] in
+                            MainActor.assumeIsolated {
+                                guard let self, let tab, self.systemDark == dark, tab.webView.url?.host == host, !tab.isPrivate else { return }
+                                self.themeProbe(tab) { lum, _ in
+                                    LookMemory.shared.noteOneTheme(host, Self.looksWrong(lum, dark: dark))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private static func looksWrong(_ lum: Double, dark: Bool) -> Bool { dark ? lum > 0.5 : lum < 0.2 }
+    private func themeProbe(_ tab: Tab, _ done: @escaping @MainActor (_ lum: Double, _ busy: Bool) -> Void) {
+        tab.webView.callAsyncJavaScript(PageLook.coreJS + PageLook.themeProbeJS, arguments: [:], in: nil, in: Login.world) { r in
+            MainActor.assumeIsolated {
+                guard case .success(let v) = r, let a = v as? [Double], a.count == 3 else { return }
+                done(a[0], a[1] > 0 || a[2] > 0)
+            }
+        }
+    }
 
     /// What pages are told by `prefers-color-scheme`: the Mac's (or Cam's chosen) Light/Dark, and nothing else.
     /// Cam's own interface takes its ink from the glass colour (`glassIsDark`), which follows the page; if pages

@@ -30,6 +30,9 @@ final class NavigationHandler: NSObject, WKNavigationDelegate, WKDownloadDelegat
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  preferences: WKWebpagePreferences,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        if navigationAction.targetFrame?.isMainFrame == true, navigationAction.navigationType != .reload {
+            MainActor.assumeIsolated { model?.tab(for: webView)?.lastMainFrameMethod = navigationAction.request.httpMethod ?? "GET" }
+        }
         // ⌘-click or middle-click on a link: a new tab behind this one (⌘⇧-click: in front).
         // WebKit reports the middle button as 4 (a button mask), not NSEvent's 2.
         if navigationAction.navigationType == .linkActivated,

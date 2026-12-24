@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Full address**: Settings → General → "Show the full address in the address bar" shows what follows the site name
+  too. The site always stays whole; a long address is cut at its end.
+- **Paste and Match Style** (⌥⇧⌘V, Edit menu): pasted text takes the style of the text around it, in pages and in
+  Cam's own fields.
 - **Import**: Arc is no longer offered as a source for bookmarks, history, spaces or extensions. A bookmarks file
   exported as HTML still imports from Settings → Import.
 

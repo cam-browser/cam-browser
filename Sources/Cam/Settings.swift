@@ -76,6 +76,8 @@ struct GeneralSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Pop a playing video out when I leave its tab", isOn: Binding(get: { TabSettings.shared.autoPiP },
                                                                                       set: { TabSettings.shared.autoPiP = $0 }))
+                Toggle("Show the full address in the address bar", isOn: Binding(get: { TabSettings.shared.fullAddress },
+                                                                                  set: { TabSettings.shared.fullAddress = $0 }))
             }
             Section("Search") {
                 Picker("Search engine", selection: Binding(get: { SearchSettings.shared.engine },

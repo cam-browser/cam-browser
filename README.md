@@ -222,6 +222,8 @@ settings stay as they are.
   click and keeps it hidden on that site; Copy Link (⇧⌘C) or as Markdown (⌥⇧⌘C); Capture Page (⇧⌘2) puts a picture
   of the page on the clipboard; right-click Back or Forward for the tab's history, right-click Reload to reload
   without cache or clear that site's cookies.
+- **Address bar** shows only the site, so a long address can't hide where you are; Settings → General can show the
+  full address. **Paste and Match Style** (⌥⇧⌘V) pastes text without its old formatting.
 - **Favorites** above the tabs (icons in the sidebar, named chips in the top bar): right-click a tab, drag it there or press ⌘D; history suggestions, most-visited tiles, downloads list, find in page, zoom.
 - **Import** bookmarks and history from Safari, Chrome, Dia, Helium, Brave, Edge, Opera, Vivaldi, Firefox and Zen,
   or from a bookmarks HTML file.

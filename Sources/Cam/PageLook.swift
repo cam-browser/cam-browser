@@ -316,11 +316,15 @@ enum PageLook {
         setTimeout(() => SH['cam-glass-fade'] && SH['cam-glass-fade'].remove(), 460); };
       const rgb = (c, a) => a == null || a >= .999 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${+a.toFixed(3)})`;
       G.run = () => {
+        if (!G.on || globalThis.__camGlass !== G) return;           // an engine that was undone or replaced never runs
         const t0 = performance.now(); const body = document.body; if (!body) return;
+        // A page opened behind another tab has no size yet: surfaces can't be told apart, so wait for one.
+        if (!innerWidth || !innerHeight) { if (!G.waitSize) { G.waitSize = true;
+            addEventListener('resize', () => { G.waitSize = false; if (innerWidth && innerHeight) G.run(); }, {once: true}); } return; }
         // Starting over (new page in a web app, theme switch): drop the last run's watchers and marks first.
-        if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect();
+        if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect(); if (G.bodyWatch) G.bodyWatch.disconnect();
         if (G.panes) document.querySelectorAll('[data-cam-pane],[data-cam-glass],[data-cam-ink],[data-cam-sheet]').forEach(e => { e.removeAttribute('data-cam-pane'); e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); e.removeAttribute('data-cam-sheet'); });
-        G.fixedEls = []; G.sheets = []; G.hiddenSeen = 0;
+        G.fixedEls = new Set(); G.sheets = []; G.hiddenSeen = 0;
         if (G.io) G.io.disconnect();
         G.io = new IntersectionObserver(list => { for (const e of list) if (e.isIntersecting || e.target.getClientRects().length) { G.io.unobserve(e.target); G.appear && G.appear(e.target); } });
         const base = style('cam-glass-base');
@@ -402,7 +406,7 @@ enum PageLook {
         const applyWrites = () => {
           for (const [el, c, kind, a0, blur0, edge] of G.writes) {
             let a = a0, blur = blur0;
-            if (blur && G.fixedEls.some(f => f !== el && f.isConnected && el.contains(f))) { blur = 0; a = Math.min(.9, a + .14); }
+            if (blur && [...G.fixedEls].some(f => f !== el && f.isConnected && el.contains(f))) { blur = 0; a = Math.min(.9, a + .14); }
             let rule = `background-color:${rgb(c, a)}!important`;
             if (blur) rule += `;-webkit-backdrop-filter:blur(${blur}px) saturate(1.5)!important;backdrop-filter:blur(${blur}px) saturate(1.5)!important`;
             if (edge) rule += `;box-shadow:inset 0 0 0 1px ${EDGE}!important`;
@@ -447,7 +451,7 @@ enum PageLook {
         let inksOut = -1;
         const writeInk = () => { if (G.inks.size === inksOut) return; inksOut = G.inks.size;
           let s = ''; for (const [key, id] of G.inks) s += `[data-cam-ink="${id}"]{color:${key}!important}`; ink.textContent = s; };
-        const addLayer = el => { const q = el.getBoundingClientRect(); if (q.width * q.height > 4000) G.layers.push([el, {left: q.left + scrollX, right: q.right + scrollX, top: q.top + scrollY, bottom: q.bottom + scrollY}]); };
+        const addLayer = el => { const q = el.getBoundingClientRect(); if (G.layers.length > 500) G.layers = G.layers.filter(l => l[0].isConnected).slice(-300); if (q.width * q.height > 4000) G.layers.push([el, {left: q.left + scrollX, right: q.right + scrollX, top: q.top + scrollY, bottom: q.bottom + scrollY}]); };
         // One walk, resumable: `heal(root)` starts it, `heal(null, stack)` goes on; it stops after `budget` ms and
         // returns what's left, so new content is handled a few milliseconds per frame.
         // Nothing of the page is drawn under this layer (only <body>/<html>), or it sits below the normal flow.
@@ -457,10 +461,19 @@ enum PageLook {
           // Whatever lies under it is its own wrapper or paints nothing.
           return l.slice(i + 1).every(e => { if (e === body || e === de || e.contains(el)) return true;
             const s = getComputedStyle(e), c = rgba(s.backgroundColor); return (!c || c[3] < .05) && s.backgroundImage === 'none'; }); };
+        // What a node added later stands on: its ancestors' surfaces, top down (a label inside a brand button or over
+        // a photo is not text on bare glass).
+        const startState = root => { let under = [glassLo, glassHi], pic = false; const chain = [];
+          for (let a = root.parentElement; a && a !== body && a !== de; a = a.parentElement) chain.push(a);
+          for (let i = chain.length - 1; i >= 0; i--) { const a = chain[i], cs = getComputedStyle(a);
+            if (cs.backgroundImage !== 'none' || MEDIA.test(a.tagName)) { pic = true; continue; }
+            const c = rgba(cs.backgroundColor);
+            if (c && c[3] > .02) { under = c[3] >= .98 ? [c.slice(0, 3)] : under.map(b => mix(c, c[3], b)); if (c[3] >= .6) pic = false; } }
+          return [under, pic]; };
         const heal = (root, rest, budget = Infinity) => {
           const cands = [], t0 = performance.now();
           const sheetOf = e => { for (let a = e; a && a !== body; a = a.parentElement) { if (a.dataset.camSheet) return true; } return false; };
-          const stack = rest || [[root, [glassLo, glassHi], false, false, !!(root.parentElement && root.parentElement.closest('[data-cam-pane]')), sheetOf(root)]];
+          const stack = rest || [[root, ...startState(root), false, !!(root.parentElement && root.parentElement.closest('[data-cam-pane]')), sheetOf(root)]];
           while (stack.length) {
             if (performance.now() - t0 > budget) break;
             const [el, bgs, pic, overMedia, inPane, inSheet0] = stack.pop();
@@ -471,7 +484,7 @@ enum PageLook {
             // size and place, instead of guessing now.
             if (cs.display === 'none') { if (el.firstChild && !/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|LINK|META)$/.test(el.tagName) && G.hiddenSeen < 600) { G.hiddenSeen++; G.io.observe(el); } continue; }
             const painted = cs.backgroundImage !== 'none';
-            if (cs.position === 'fixed') G.fixedEls.push(el);
+            if (cs.position === 'fixed') { if (G.fixedEls.size > 300) G.fixedEls = new Set([...G.fixedEls].filter(f => f.isConnected)); G.fixedEls.add(el); }
             let inSheet = inSheet0;
             // A fixed layer over the whole view is one of two things. Solid and under everything: the page's own
             // background (Gmail paints its page that way), which turns to glass like any page. Otherwise: a sheet's
@@ -488,7 +501,7 @@ enum PageLook {
             if (painted) addLayer(el);
             if (c && c[3] > .02 && !painted && el !== body) {
               let kind = backdrop ? (same(c, page) || Math.abs(Y(c) - Y(page)) < .08 ? 'page' : 'wide')
-                : el.dataset.camGlass && PANE[el.dataset.camGlass] ? el.dataset.camGlass : paneOf(el, cs, c, inSheet && !G.sheets.includes(el));
+                : el.dataset.camGlass && Object.hasOwn(PANE, el.dataset.camGlass) ? el.dataset.camGlass : paneOf(el, cs, c, inSheet && !G.sheets.includes(el));
               if (backdrop) inSheet = false;                        // what sits on the page background is page content
               // A full-screen dimming layer itself stays as drawn: it's the site's own backdrop.
               if (kind && G.sheets.includes(el)) kind = null;
@@ -501,14 +514,17 @@ enum PageLook {
             }
             if (!onPic && hasText(el) && cs.visibility !== 'hidden') {
               const fg = rgba(cs.color);
-              if (fg) { const orig = G.orig.get(el) || fg, f = fixInk(orig.slice(0, 3), under, parseFloat(cs.fontSize) < 13 ? 5.2 : 4.8);
-                if (f && f !== orig.slice(0, 3)) cands.push([el, f, orig]); } }
+              if (fg) { const orig = G.orig.get(el) || fg, o3 = orig.slice(0, 3), f = fixInk(o3, under, parseFloat(cs.fontSize) < 13 ? 5.2 : 4.8);
+                if (f && f !== o3) cands.push([el, f, orig]);          // fixInk hands back the same ink when it already reads
+                else if (f && el.hasAttribute('data-cam-ink')) cands.push([el, null, orig]); } }
             let media = false;
             for (let k = el.firstElementChild; k; k = k.nextElementSibling)
               if (/^(IMG|PICTURE|VIDEO|CANVAS)$/.test(k.tagName) && k.offsetWidth * k.offsetHeight > 4000) { media = true; break; }
             for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, under, onPic, media, paned, inSheet]);
           }
-          for (const [el, f, fg] of cands) { if (layered(el)) continue; setInk(el, f, fg); G.fixed++; }
+          for (const [el, f, fg] of cands) {
+            if (!f) { el.removeAttribute('data-cam-ink'); continue; }       // the site's own ink is fine here again
+            if (layered(el)) continue; setInk(el, f, fg); G.fixed++; }
           applyWrites(); writePanes(); writeInk();
           return stack.length ? stack : null;
         };
@@ -561,12 +577,18 @@ enum PageLook {
           addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(() => { const g = globalThis.__camGlass; if (g && g.on && g.askCheck) g.askCheck(); }, 400); }, {passive: true}); }
         G.askCheck = askCheck;
         // Content that arrives later: same checks, a frame at a time. A new page in a web app: start over.
-        let queue = new Set(), timer = 0, href = location.href, rest = firstRest;
+        const here = () => location.origin + location.pathname + location.search;      // a #hash is the same page
+        let queue = new Set(), timer = 0, href = here(), rest = firstRest;
+        const later = () => document.hidden ? setTimeout(flush, 250) : requestAnimationFrame(flush);
         // New content: a few milliseconds of work per frame, so scrolling never waits for it; a pixel check only when
         // text arrived in view.
         G.stat = G.stat || {flushes: 0, ms: 0, reruns: 0, items: 0};
+        const gen = G.gen = (G.gen || 0) + 1;           // work left over from an earlier run, or after undo, stops here
         const flush = () => { timer = 0;
-          if (location.href !== href) { href = location.href; queue.clear(); G.stat.reruns++; G.run(); return; }
+          if (!G.on || G.gen !== gen || globalThis.__camGlass !== G) return;
+          if (here() !== href || document.body !== body) { queue.clear(); G.stat.reruns++; G.run(); return; }
+          for (const id in SH) style(id);                 // a page that replaced adoptedStyleSheets gets ours back
+          if (queue.size > 3000) { queue.clear(); rest = null; G.run(); return; }      // too far behind: start over
           const t = performance.now(); let seen = false; G.stat.flushes++; G.stat.items += queue.size;
           while (performance.now() - t < 5) {
             if (rest) { rest = heal(null, rest, 5 - (performance.now() - t)); continue; }
@@ -575,16 +597,25 @@ enum PageLook {
             if (!seen) { const r = el.getBoundingClientRect(); seen = r.bottom > 0 && r.top < innerHeight && r.width * r.height > 400 && (el.textContent || '').trim().length > 1; }
             rest = heal(el, null, 5 - (performance.now() - t)); }
           G.stat.ms += performance.now() - t;
-          if (queue.size || rest) timer = requestAnimationFrame(flush);
+          if (queue.size || rest) timer = later();
           if (seen) askCheck();
         };
         G.observer = new MutationObserver(list => {
-          for (const m of list) m.addedNodes.forEach(x => { if (x.nodeType === 1 && !x.id?.startsWith('cam-glass') && !(x.parentElement && queue.has(x.parentElement))) queue.add(x); });
+          for (const m of list) m.addedNodes.forEach(x => { if (x.nodeType === 1 && !(x.parentElement && queue.has(x.parentElement))) queue.add(x); });
           if (queue.size && !timer) timer = setTimeout(flush, 150);
         });
         G.observer.observe(body, {childList: true, subtree: true});
-        if (rest) timer = requestAnimationFrame(flush);
-        G.appear = el => { queue.add(el); if (!timer) timer = setTimeout(flush, 30); };
+        if (rest) timer = later();
+        // A site that swaps the whole <body> (Turbo and the like): the new one is a new page to us.
+        G.bodyWatch = new MutationObserver(() => { if (document.body && document.body !== body && G.on && G.gen === gen) G.run(); });
+        G.bodyWatch.observe(de, {childList: true});
+        // Shown again after being hidden, or the window changed width: catch up, and re-sort surfaces by the new size.
+        if (!globalThis.__camGlassView) { globalThis.__camGlassView = true; let rt = 0, lastW = innerWidth;
+          document.addEventListener('visibilitychange', () => { const g = globalThis.__camGlass; if (!document.hidden && g && g.on && g.wake) g.wake(); });
+          addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { const g = globalThis.__camGlass;
+            if (g && g.on && Math.abs(innerWidth - lastW) >= 120) { lastW = innerWidth; g.run(); } }, 400); }, {passive: true}); }
+        G.wake = () => { if (G.gen !== gen) return; if ((queue.size || rest) && !timer) timer = later(); askCheck(); };
+        G.appear = el => { if (!G.on || G.gen !== gen) return; queue.add(el); if (!timer) timer = setTimeout(flush, 30); };
         // A site switching its own light/dark theme (a class or attribute on <html>/<body>): start over, so no pane
         // keeps the old theme's colour.
         let themeT = 0;
@@ -596,13 +627,14 @@ enum PageLook {
         const THEME = ['class', 'data-theme', 'data-color-mode', 'data-color-scheme', 'data-dark-theme', 'data-light-theme', 'dark'];
         G.theme.observe(de, {attributes: true, attributeFilter: THEME}); G.theme.observe(body, {attributes: true, attributeFilter: THEME});
       };
-      G.undo = keepGlobal => { G.on = false; if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect(); if (G.io) G.io.disconnect();
+      G.undo = keepGlobal => { G.on = false; if (G.observer) G.observer.disconnect(); if (G.theme) G.theme.disconnect(); if (G.io) G.io.disconnect(); if (G.bodyWatch) G.bodyWatch.disconnect();
         if (!keepGlobal) fade();
         for (const id of ['cam-glass-base', 'cam-glass', 'cam-glass-ink']) SH[id] && SH[id].remove();
         document.querySelectorAll('[data-cam-glass],[data-cam-ink],[data-cam-pane],[data-cam-sheet]').forEach(e => { e.removeAttribute('data-cam-glass'); e.removeAttribute('data-cam-ink'); e.removeAttribute('data-cam-pane'); e.removeAttribute('data-cam-sheet'); });
         if (!keepGlobal) delete globalThis.__camGlass; };
       if (\#(now) && !prev) fade();
-      const start = () => { if (globalThis.__camDark && document.getElementById('cam-dark-early')) return setTimeout(start, 16); G.run(); };
+      const start = () => { if (!G.on || globalThis.__camGlass !== G) return;
+        if (globalThis.__camDark && document.getElementById('cam-dark-early')) return setTimeout(start, 16); G.run(); };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true}); else start();
     })();
     """#
@@ -611,14 +643,24 @@ enum PageLook {
     /// How the page looks right now and whether a reload would cost the user something: [brightness of the page
     /// (0–1), media is playing, text is being typed]. Run after `coreJS`.
     static let themeProbeJS = #"""
-      const K = globalThis.__cam, g = globalThis.__camGlass; let c = g && g.on && g.page ? g.page : null;
-      if (!c) for (const el of document.elementsFromPoint(innerWidth / 2, innerHeight / 2)) {
-        const b = K.rgba(getComputedStyle(el).backgroundColor); if (b && b[3] >= .5) { c = b; break; } }
-      if (!c) { const b = document.body && K.rgba(getComputedStyle(document.body).backgroundColor); c = b && b[3] >= .5 ? b : [255, 255, 255]; }
+      const K = globalThis.__cam, g = globalThis.__camGlass;
+      const ready = document.readyState === 'complete' && !!document.body && innerWidth > 0;
+      // The page's own surface at five points (photos and video are skipped), not just whatever sits in the middle.
+      const lums = []; const MEDIA = /^(IMG|VIDEO|CANVAS|PICTURE|IFRAME|EMBED|OBJECT|svg)$/;
+      if (g && g.on && g.page) lums.push(K.Y(g.page));
+      else for (const [fx, fy] of [[.5, .5], [.25, .3], [.75, .3], [.25, .75], [.75, .75]]) {
+        for (const el of document.elementsFromPoint(innerWidth * fx, innerHeight * fy)) {
+          if (MEDIA.test(el.tagName)) continue; const cs = getComputedStyle(el); if (cs.backgroundImage !== 'none') continue;
+          const b = K.rgba(cs.backgroundColor); if (b && b[3] >= .5) { lums.push(K.Y(b)); break; } } }
+      if (!lums.length) { const b = document.body && K.rgba(getComputedStyle(document.body).backgroundColor); lums.push(b && b[3] >= .5 ? K.Y(b) : 1); }
+      lums.sort((a, b) => a - b);
       const media = [...document.querySelectorAll('video,audio')].some(m => !m.paused && !m.ended);
-      const a = document.activeElement;
-      const typing = !!a && ((/^(INPUT|TEXTAREA)$/.test(a.tagName) && (a.value || '').length > 0) || a.isContentEditable);
-      return [K.Y(c), media ? 1 : 0, typing ? 1 : 0];
+      // Typing: the focused element through shadow roots, a focused frame, or any field whose text the user changed.
+      let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+      let typing = !!a && (a.tagName === 'IFRAME' || a.isContentEditable || (/^(INPUT|TEXTAREA)$/.test(a.tagName) && (a.value || '').length > 0));
+      if (!typing) { let n = 0; for (const f of document.querySelectorAll('textarea,input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button])')) {
+          if (++n > 300) break; if ((f.value || '') !== (f.defaultValue || '')) { typing = true; break; } } }
+      return [lums[Math.floor(lums.length / 2)], media ? 1 : 0, typing ? 1 : 0, ready ? 1 : 0];
     """#
 
     static let glassOffJS = "globalThis.__camGlassWanted = false; globalThis.__camGlass && globalThis.__camGlass.undo();"
@@ -644,18 +686,20 @@ enum PageLook {
     private(set) var darkHosts: [String]
     /// Hosts whose look stayed the same after a reload in the other appearance: they have one theme (or the user
     /// chose one there), so a Light/Dark switch never reloads them again.
-    private(set) var oneThemeHosts: [String]
+    private var oneThemeHosts: [String: Double]
     private init() {
         glassSites = Set(d.stringArray(forKey: "glassSites") ?? [])
         darkHosts = d.stringArray(forKey: "adaptiveDarkHosts") ?? []
-        oneThemeHosts = d.stringArray(forKey: "oneThemeHosts") ?? []
+        oneThemeHosts = d.dictionary(forKey: "oneThemeHosts") as? [String: Double] ?? [:]
     }
-    func hasOneTheme(_ host: String) -> Bool { oneThemeHosts.contains(host) }
+    /// Remembered for two weeks: a site may gain a dark theme, or the first verdict may have been wrong.
+    func hasOneTheme(_ host: String) -> Bool {
+        guard let t = oneThemeHosts[host] else { return false }
+        return Date().timeIntervalSince1970 - t < 14 * 86_400
+    }
     func noteOneTheme(_ host: String, _ one: Bool) {
-        let had = oneThemeHosts.contains(host)
-        if one == had { return }
-        if one { oneThemeHosts.insert(host, at: 0); if oneThemeHosts.count > 600 { oneThemeHosts.removeLast() } }
-        else { oneThemeHosts.removeAll { $0 == host } }
+        if one { oneThemeHosts[host] = Date().timeIntervalSince1970 } else { oneThemeHosts[host] = nil }
+        if oneThemeHosts.count > 600, let oldest = oneThemeHosts.min(by: { $0.value < $1.value })?.key { oneThemeHosts[oldest] = nil }
         d.set(oneThemeHosts, forKey: "oneThemeHosts")
     }
     static func site(_ host: String) -> String { Vault.site(host) }
@@ -751,7 +795,7 @@ final class LookMessageHandler: NSObject, WKScriptMessageHandler {
                 wv.takeSnapshot(with: cfg) { image, _ in
                     MainActor.assumeIsolated {
                         guard tab.glassOn, let image, let px = autoreleasepool(invoking: { Pixels(image) }) else { busy.remove(id); return }
-                        let scale = Double(px.width) / Double(wv.bounds.width) * Double(wv.pageZoom)
+                        let scale = Double(px.width) / Double(wv.bounds.width) * Double(wv.pageZoom) * Double(wv.magnification)
                         let lines = boxes.compactMap { b in measure(b, px, scale, lo, hi).map { (Int(b[0]), $0) } }
                         @MainActor func report(_ add: [String: Any]) {
                             var r = tab.lookReport["check"] as? [String: Any] ?? [:]
@@ -811,8 +855,10 @@ final class LookMessageHandler: NSObject, WKScriptMessageHandler {
     /// glass, the background behind it on each, and whether the glass shows through there at all.
     private static func measure(_ b: [Double], _ px: Pixels, _ scale: Double, _ lo: [Double], _ hi: [Double]) -> Line? {
         guard b.count >= 9 else { return nil }
-        let x0 = max(0, Int(b[1] * scale)), y0 = max(0, Int(b[2] * scale))
-        let x1 = min(px.width, Int((b[1] + b[3]) * scale)), y1 = min(px.height, Int((b[2] + b[4]) * scale))
+        // Clamped as Doubles first: a page can report a rect far outside what an Int holds (a huge CSS transform).
+        func px0(_ v: Double, _ limit: Int) -> Int { v.isFinite ? Int(min(Double(limit), max(0, v))) : 0 }
+        let x0 = px0(b[1] * scale, px.width), y0 = px0(b[2] * scale, px.height)
+        let x1 = px0((b[1] + b[3]) * scale, px.width), y1 = px0((b[2] + b[4]) * scale, px.height)
         guard x1 - x0 >= 3, y1 - y0 >= 3 else { return nil }
         let ink = [b[5], b[6], b[7]]
         let step = max(1, Int(sqrt(Double((x1 - x0) * (y1 - y0)) / 24)))

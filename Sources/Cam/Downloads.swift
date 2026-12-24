@@ -31,7 +31,7 @@ final class NavigationHandler: NSObject, WKNavigationDelegate, WKDownloadDelegat
                  preferences: WKWebpagePreferences,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
         if navigationAction.targetFrame?.isMainFrame == true, navigationAction.navigationType != .reload {
-            MainActor.assumeIsolated { model?.tab(for: webView)?.lastMainFrameMethod = navigationAction.request.httpMethod ?? "GET" }
+            MainActor.assumeIsolated { model?.tab(for: webView)?.pendingMainFrameMethod = navigationAction.request.httpMethod ?? "GET" }
         }
         // ⌘-click or middle-click on a link: a new tab behind this one (⌘⇧-click: in front).
         // WebKit reports the middle button as 4 (a button mask), not NSEvent's 2.
@@ -98,6 +98,8 @@ final class NavigationHandler: NSObject, WKNavigationDelegate, WKDownloadDelegat
             tab.vaultFilledSinceNav = false
             tab.agentScriptedSinceNav = false
             tab.commitURL()
+            // Only a load that really replaced the page counts (a ⌘-clicked or cancelled link never gets here).
+            if let m = tab.pendingMainFrameMethod { tab.lastMainFrameMethod = m; tab.pendingMainFrameMethod = nil }
             tab.lookReport = [:]
             model?.lookCommitted(tab)
             if model?.selected?.id == tab.id {

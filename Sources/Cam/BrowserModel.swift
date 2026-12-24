@@ -61,6 +61,8 @@ final class Tab: Identifiable {
     /// How the page in view was asked for ("GET", "POST"…): a page that came from a submitted form is never
     /// reloaded by Cam on its own (that would send the form again).
     @ObservationIgnored var lastMainFrameMethod = "GET"
+    /// The method of the main-frame load that was asked for and may still be cancelled; kept at commit.
+    @ObservationIgnored var pendingMainFrameMethod: String?
     /// An agent ran script on this page (/eval): no autofill until the next navigation,
     /// so a planted listener can't catch the password.
     var agentScriptedSinceNav = false
@@ -369,12 +371,12 @@ final class BrowserModel {
     /// 0 = Control Center–clear glass, 1 = solid window. Saved between launches.
     /// New installs start half clear: the desktop shows, text stays easy to read.
     var glassOpacity: Double = UserDefaults.standard.object(forKey: "glassOpacity") as? Double ?? 0.5 {
-        didSet { UserDefaults.standard.set(glassOpacity, forKey: "glassOpacity") }
+        didSet { UserDefaults.standard.set(glassOpacity, forKey: "glassOpacity"); if glassOpacity != oldValue { glassChanged() } }
     }
     var showOpacityPanel = false
 
     // Native full screen: edge-to-edge and opaque (effectiveOpacity = 1), so nothing behind is needed.
-    var isFullScreen = false
+    var isFullScreen = false { didSet { if isFullScreen != oldValue { glassChanged() } } }
 
     // Sidebar: shown/hidden is remembered separately for a window and for full screen
     // (full screen starts hidden, so a video fills the screen).
@@ -418,7 +420,7 @@ final class BrowserModel {
     }
     /// Night glass: only by the button (never automatic). Saved.
     var nightOn: Bool = UserDefaults.standard.bool(forKey: "nightOn") {
-        didSet { UserDefaults.standard.set(nightOn, forKey: "nightOn") }
+        didSet { UserDefaults.standard.set(nightOn, forKey: "nightOn"); if nightOn != oldValue { glassChanged() } }
     }
     var nightFactor: Double { nightOn ? 1 : 0 }
     /// Follows macOS Light/Dark appearance.
@@ -436,32 +438,52 @@ final class BrowserModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.systemDark == dark else { return }
-                for tab in self.tabs + [self.peek].compactMap({ $0 }) where !tab.isAsleep && !tab.webView.isLoading {
-                    guard let url = tab.webView.url, let host = url.host, ["http", "https"].contains(url.scheme ?? ""),
-                          tab.lastMainFrameMethod == "GET", !LookMemory.shared.hasOneTheme(host) else { continue }
-                    self.themeProbe(tab) { [weak self, weak tab] lum, busy in
-                        guard let self, let tab, self.systemDark == dark, !busy, Self.looksWrong(lum, dark: dark) else { return }
-                        tab.webView.reload()
-                        // Did the reload change anything? If not, this site has one theme.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self, weak tab] in
-                            MainActor.assumeIsolated {
-                                guard let self, let tab, self.systemDark == dark, tab.webView.url?.host == host, !tab.isPrivate else { return }
-                                self.themeProbe(tab) { lum, _ in
-                                    LookMemory.shared.noteOneTheme(host, Self.looksWrong(lum, dark: dark))
-                                }
-                            }
-                        }
-                    }
+                for tab in self.tabs + [self.peek].compactMap({ $0 }) where !tab.isAsleep { self.followSwitch(tab, dark: dark, triesLeft: 15) }
+            }
+        }
+    }
+    /// One tab after a Light/Dark switch. A tab that is busy (loading, playing, being typed in) is looked at again
+    /// every 20 s for five minutes instead of being skipped for good.
+    private func followSwitch(_ tab: Tab, dark: Bool, triesLeft: Int) {
+        guard systemDark == dark, !tab.isAsleep, let url = tab.webView.url, let host = url.host,
+              ["http", "https"].contains(url.scheme ?? ""), tab.lastMainFrameMethod == "GET",
+              !LookMemory.shared.hasOneTheme(host) else { return }
+        func again() {
+            guard triesLeft > 0 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self, weak tab] in
+                MainActor.assumeIsolated { if let self, let tab, self.tabs.contains(where: { $0 === tab }) || self.peek === tab { self.followSwitch(tab, dark: dark, triesLeft: triesLeft - 1) } }
+            }
+        }
+        if tab.webView.isLoading { again(); return }
+        themeProbe(tab) { [weak self, weak tab] lum, busy, ready in
+            guard let self, let tab, self.systemDark == dark else { return }
+            guard ready, !busy else { again(); return }
+            guard Self.looksWrong(lum, dark: dark) else { return }
+            tab.webView.reload()
+            self.judgeReload(tab, host: host, dark: dark, waited: 0)
+        }
+    }
+    /// Did the reload change anything? Asked only once the page has really finished loading; a page that still looks
+    /// like the other appearance then has one theme (or the user chose one there) and is left alone for two weeks.
+    private func judgeReload(_ tab: Tab, host: String, dark: Bool, waited: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak tab] in
+            MainActor.assumeIsolated {
+                guard let self, let tab, self.systemDark == dark, tab.webView.url?.host == host, !tab.isPrivate, !tab.isAsleep else { return }
+                if tab.webView.isLoading { if waited < 6 { self.judgeReload(tab, host: host, dark: dark, waited: waited + 1) }; return }
+                self.themeProbe(tab) { [weak self, weak tab] lum, _, ready in
+                    guard let self, let tab else { return }
+                    if !ready { if waited < 6 { self.judgeReload(tab, host: host, dark: dark, waited: waited + 1) }; return }
+                    LookMemory.shared.noteOneTheme(host, Self.looksWrong(lum, dark: dark))
                 }
             }
         }
     }
     private static func looksWrong(_ lum: Double, dark: Bool) -> Bool { dark ? lum > 0.5 : lum < 0.2 }
-    private func themeProbe(_ tab: Tab, _ done: @escaping @MainActor (_ lum: Double, _ busy: Bool) -> Void) {
+    private func themeProbe(_ tab: Tab, _ done: @escaping @MainActor (_ lum: Double, _ busy: Bool, _ ready: Bool) -> Void) {
         tab.webView.callAsyncJavaScript(PageLook.coreJS + PageLook.themeProbeJS, arguments: [:], in: nil, in: Login.world) { r in
             MainActor.assumeIsolated {
-                guard case .success(let v) = r, let a = v as? [Double], a.count == 3 else { return }
-                done(a[0], a[1] > 0 || a[2] > 0)
+                guard case .success(let v) = r, let a = v as? [Double], a.count == 4 else { return }
+                done(a[0], a[1] > 0 || a[2] > 0, a[3] > 0)
             }
         }
     }
@@ -548,12 +570,25 @@ final class BrowserModel {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    for tab in self.tabs where tab.glassOn && tab.url != nil && !tab.isAsleep {
-                        tab.webView.evaluateJavaScript(PageLook.coreJS + PageLook.glassJS(self.glassConfig, now: true), in: nil, in: Login.world) { _ in }
-                    }
+                    self.rebuildGlassPages()
                 }
             }
         }
+    }
+
+    /// Every open Glass Mode page again, with the glass as it is now (appearance, the glass slider, night glass…).
+    func rebuildGlassPages() {
+        for tab in tabs + [peek].compactMap({ $0 }) where tab.glassOn && tab.url != nil && !tab.isAsleep {
+            tab.webView.evaluateJavaScript(PageLook.coreJS + PageLook.glassJS(glassConfig, now: true), in: nil, in: Login.world) { _ in }
+        }
+    }
+    @ObservationIgnored private var glassChangeWork: DispatchWorkItem?
+    /// The glass got clearer or more solid: pages were fitted to the old glass, so fit them again (once the slider rests).
+    func glassChanged() {
+        glassChangeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.installUserScripts(); self?.rebuildGlassPages() } }
+        glassChangeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
     // MARK: Glass Mode
@@ -567,10 +602,11 @@ final class BrowserModel {
     /// ⌥⌘G and the address bar button: Glass Mode on or off for the site of the current tab, remembered.
     func toggleGlass() {
         guard let tab = selected, let host = tab.url?.host, ["http", "https"].contains(tab.url?.scheme ?? "") else { return }
-        let on = !LookMemory.shared.glass(host)          // the saved choice: the tab itself lags while it fades out
-        LookMemory.shared.setGlass(on, host: host)
-        installUserScripts()
-        for t in tabs where !t.isAsleep && t.url?.host.map({ LookMemory.site($0) }) == LookMemory.site(host) {
+        // A private tab: Glass Mode for this tab only, until it moves on. Its site is never written anywhere.
+        let on = tab.isPrivate ? !tab.glassOn : !LookMemory.shared.glass(host)   // the saved choice: the tab lags while it fades
+        if !tab.isPrivate { LookMemory.shared.setGlass(on, host: host); installUserScripts() }
+        let same = (tabs + [peek].compactMap { $0 }).filter { !$0.isAsleep && !$0.isPrivate && $0.url?.host.map({ LookMemory.site($0) }) == LookMemory.site(host) }
+        for t in tab.isPrivate ? [tab] : same {
             if on {
                 setGlass(true, for: t)
                 t.webView.evaluateJavaScript(PageLook.coreJS + PageLook.glassJS(glassConfig, now: true), in: nil, in: Login.world) { _ in }
@@ -579,7 +615,7 @@ final class BrowserModel {
                 t.webView.evaluateJavaScript(PageLook.glassOffJS, in: nil, in: Login.world) { _ in }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) { [weak self, weak t] in
                     MainActor.assumeIsolated {
-                        guard let self, let t, !LookMemory.shared.glass(t.webView.url?.host) else { return }
+                        guard let self, let t, t.isPrivate || !LookMemory.shared.glass(t.webView.url?.host) else { return }
                         self.setGlass(false, for: t)
                     }
                 }
@@ -762,8 +798,9 @@ final class BrowserModel {
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let app = NSApp else { return }
+                let wasDark = self.systemDark
                 self.systemDark = app.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                self.applyDarkPages()
+                if self.systemDark == wasDark { self.applyDarkPages() }       // didSet already did it when the value changed
                 self.appearanceObservation = app.observe(\.effectiveAppearance) { [weak self] app, _ in
                     Task { @MainActor in
                         self?.systemDark = app.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua

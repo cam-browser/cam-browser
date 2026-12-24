@@ -24,6 +24,10 @@ final class TabSettings {
     var offerToFillPasswords = UserDefaults.standard.object(forKey: "offerToFillPasswords") as? Bool ?? true {
         didSet { UserDefaults.standard.set(offerToFillPasswords, forKey: "offerToFillPasswords") }
     }
+    /// The address bar at rest shows the page's whole address, not only the site.
+    var fullAddress = UserDefaults.standard.bool(forKey: "showFullAddress") {
+        didSet { UserDefaults.standard.set(fullAddress, forKey: "showFullAddress") }
+    }
     /// "", "light" or "dark".
     var appearance = UserDefaults.standard.string(forKey: "appearance") ?? "" {
         didSet { UserDefaults.standard.set(appearance, forKey: "appearance"); BrowserModel.applyAppearance() }

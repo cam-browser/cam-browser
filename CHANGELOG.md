@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Full address**: Settings → General → "Show the full address in the address bar" shows what follows the site name
+  too. The site always stays whole; a long address is cut at its end.
+- **Paste and Match Style** (⌥⇧⌘V, Edit menu): pasted text takes the style of the text around it, in pages and in
+  Cam's own fields.
+
 ## 0.2.4
 
 - **Passwords**: with both password offers turned off, or no password saved, Cam no longer touches its Keychain item,

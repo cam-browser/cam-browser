@@ -56,7 +56,7 @@ AI agent drive the browser.
 
 | File | What |
 |---|---|
-| `CamApp.swift` | App entry, single `Window`, menus & shortcuts (⌘T ⌘W ⌘L ⌘J ⌘S ⌘D ⌘F ⌘G ⌘+/−/0 ⌘1–9, ⌘⇧M magnet, ⌘⇧B buddy, ⌘⇧R race; menu Spaces: ⌃1–9, ⌥⌘←/→, ⌥⌘P pin; Navigate: ⌥⌘R reader, ⌃⇧= split, ⌥⇧⌘H hide element, ⌃Tab last tab) |
+| `CamApp.swift` | App entry, single `Window`, menus & shortcuts (⌘T ⌘W ⌘L ⌘J ⌘S ⌘D ⌘F ⌘G ⌘+/−/0 ⌘1–9, ⌥⇧⌘V paste and match style, ⌘⇧M magnet, ⌘⇧B buddy, ⌘⇧R race; menu Spaces: ⌃1–9, ⌥⌘←/→, ⌥⌘P pin; Navigate: ⌥⌘R reader, ⌃⇧= split, ⌥⇧⌘H hide element, ⌃Tab last tab) |
 | `BrowserModel.swift` | `Tab` (one `WKWebView`, KVO mirror, **sleep/wake**; `spaceID`, `pinned`/`pinnedURL`/`pinnedTitle`, `folderID`, `isolated`) and `BrowserModel` (**`tabs` is every tab of every space in one flat array**, in sidebar order; session restore, glass/night/dark settings, agent state, vault glue, find, zoom, housekeeping timer). `selected` falls back to a tab of the current space. `close` sends a pinned tab home instead of removing it. Session = `["tabs": […all strings…], "selected", "space", "spaces", "folders"]`: an older Cam still reads the tab list, an older session becomes the "Home" space |
 | `Spaces.swift` | **Spaces** (`Space`: name, SF Symbol or emoji, optional glass colour/clarity, `isolated` = own `WKWebsiteDataStore(forIdentifier: space.id)` via `configuration(forSpace:)`, no extensions there: `Tab.noExtensions`), **folders** of pinned tabs (`TabFolder`), `orderedTabs(in:)` (pinned, folders, open: the order ⌘1–9 and next/previous use), `tab(for: webView)` (**look tabs up with this, never `tabs.first { $0.webView === … }`: a Peek isn't in `tabs`**), switching, the editor sheet (`SpaceDraft`), moving tabs between spaces (a tab that changes data store is replaced by a sleeping copy), pin/unpin, `importArc`. Views: `SpaceHeader`, `SpaceDock` (vertical), `SpaceMenuButton`, `HFolderPill` (horizontal), `FolderRow` |
 | `CommandBar.swift` | **Command bar** (⌘T, `newTabCommand()`; `TabSettings.commandBar` off = old new-tab page): `refreshBar()` builds `BarRow`s when the text changes or suggestions arrive (never in `body`): the typed address/search, open tabs of every space, `barActions()`, favorites/history/engine suggestions from its own `Suggester`, "Ask Spark". `SiteSearch` = name + Tab searches a site. `forSplit` opens the choice beside the page. New command → add it to `barActions()` |
@@ -150,7 +150,7 @@ Other: `Sources/CamMCP/main.swift` (the `cam-mcp` stdio MCP server, Swift, shipp
 - Private tabs are invisible to the control port (`ControlServer.tabRoutes` → 403; add new tab routes there), to
   extensions, and leave no site permissions or notifications behind.
 - Agents can't paste (`/key cmd+v` → 403): the clipboard often holds a password.
-- Address bar at rest shows only the site, cut at the front (`shownSite`), so a long fake host can't pass for a real one.
+- Address bar at rest shows only the site, cut at the front (`shownSite`), so a long fake host can't pass for a real one. With `TabSettings.fullAddress` the path follows it in a second `Text` with lower layout priority, cut at its end: the site keeps its room first.
 - Extensions may open only http(s), about: and their own pages (`ExtensionManager.mayOpen`). AI requests refuse redirects.
 - `/open` and `cam://open` accept only http/https (`AddressResolver.webURL`).
 - Control port is **off by default** (`BrowserModel.agentControlEnabled`, Settings → Agents); new token per

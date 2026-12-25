@@ -1,12 +1,34 @@
 #!/bin/bash
-# Builds Cam and packs build/Cam.app into an unsigned, non-notarized disk image:
+# Builds Cam and packs build/Cam.app into a disk image:
 #   build/Cam-<version>.dmg and build/Cam.dmg (drag Cam into Applications), plus .sha256 files
+#
+# By default nothing is signed with a certificate or sent to Apple (a fork needs no Apple account).
+# For a release that opens without a Gatekeeper warning, set both:
+#   CAM_SIGN_IDENTITY="Developer ID Application: Jane Doe (ABCDE12345)"
+#   CAM_NOTARY_PROFILE=<a profile saved with `xcrun notarytool store-credentials`>
+# Then the app is notarized and stapled before it goes into the image, and the image itself is
+# signed, notarized and stapled. If Apple turns either down, no release image is left behind.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION="${CAM_VERSION:-$(sed -n 's/^VERSION="${CAM_VERSION:-\(.*\)}"$/\1/p' build.sh)}"
 CAM_VERSION="$VERSION" ./build.sh
 WORK=$(mktemp -d); STAGE="$WORK/stage"; mkdir "$STAGE"
 trap 'rm -rf "$WORK"' EXIT
+NOTARIZE=0
+if [ -n "${CAM_NOTARY_PROFILE:-}" ]; then
+  [ -n "${CAM_SIGN_IDENTITY:-}" ] || { echo "CAM_NOTARY_PROFILE needs CAM_SIGN_IDENTITY (a Developer ID Application certificate)." >&2; exit 1; }
+  NOTARIZE=1
+fi
+notarize() {  # $1: a zip or disk image. Waits for Apple's answer; anything but "Accepted" stops the script.
+  xcrun notarytool submit "$1" --keychain-profile "$CAM_NOTARY_PROFILE" --wait --timeout 30m 2>&1 | tee "$WORK/notary.log" | grep -E "^ *(id|status):" || true
+  grep -q "status: Accepted" "$WORK/notary.log" || { echo "Apple did not accept $(basename "$1"). Details: xcrun notarytool log <id> --keychain-profile $CAM_NOTARY_PROFILE" >&2; return 1; }
+}
+if [ "$NOTARIZE" = 1 ]; then
+  # The app gets its own ticket first, so the copy people drag out of the image opens offline too.
+  ditto -c -k --keepParent build/Cam.app "$WORK/Cam.zip"
+  notarize "$WORK/Cam.zip"
+  xcrun stapler staple -q build/Cam.app
+fi
 cp -R build/Cam.app "$STAGE/Cam.app"
 ln -s /Applications "$STAGE/Applications"
 DMG="build/Cam-$VERSION.dmg"
@@ -63,6 +85,13 @@ if [ "${CAM_PLAIN_DMG:-}" != 1 ]; then
   hdiutil detach "$CHECK" -quiet
   [ "$OK" = 1 ] || { rm -f "$DMG"; echo "The finished image lost its sunrise window; no release image made." >&2; exit 1; }
   echo "Sunrise window: ok"
+fi
+if [ -n "${CAM_SIGN_IDENTITY:-}" ]; then codesign --force --timestamp -s "$CAM_SIGN_IDENTITY" "$DMG"; fi
+if [ "$NOTARIZE" = 1 ]; then
+  notarize "$DMG" || { rm -f "$DMG"; exit 1; }
+  xcrun stapler staple -q "$DMG"
+  spctl -a -t open --context context:primary-signature "$DMG" || { rm -f "$DMG"; echo "Gatekeeper does not accept the finished image." >&2; exit 1; }
+  echo "Notarized and stapled: ok"
 fi
 # Release assets: a versioned DMG plus a stable "Cam.dmg" (what install.sh and the
 # releases/latest/download/Cam.dmg link fetch), each with a SHA-256 checksum file.

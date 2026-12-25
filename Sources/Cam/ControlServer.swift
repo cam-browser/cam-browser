@@ -209,7 +209,7 @@ final class ControlServer {
         case ("GET", "/glass"):
             let c = model.selected?.pageColor?.usingColorSpace(.sRGB)
             return .json(["opacity": model.glassOpacity, "effectiveOpacity": model.effectiveOpacity,
-                          "night": model.nightOn, "systemDark": model.systemDark, "address": model.selected?.isPrivate == true ? "" : model.addressText, "addressEditing": model.addressEditing, "dockBadge": NSApp.dockTile.badgeLabel ?? "", "forceDarkPages": model.forceDarkPages, "pageTint": model.pageTintEnabled,
+                          "night": model.nightOn, "systemDark": model.systemDark, "address": model.selected?.isPrivate == true ? "" : model.addressText, "addressEditing": model.addressEditing, "dockBadge": NSApp.dockTile.badgeLabel ?? "", "adaptiveDark": model.adaptiveDark, "glassMode": model.selected?.glassOn ?? false, "look": (model.selected?.isPrivate ?? true) ? [:] : (model.selected?.lookReport ?? [:]), "pageTint": model.pageTintEnabled,
                           "pageColor": c.map { String(format: "#%02X%02X%02X", Int($0.redComponent * 255),
                                                       Int($0.greenComponent * 255), Int($0.blueComponent * 255)) } ?? NSNull()])
 

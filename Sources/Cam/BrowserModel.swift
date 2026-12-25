@@ -46,10 +46,23 @@ final class Tab: Identifiable {
     var hovering = false
     /// The page's colour for the glass tint: <meta theme-color>, else the top bar's colour.
     var pageColor: NSColor?
+    /// Glass Mode is on for this page (its site is in `LookMemory.glassSites`); the web view draws no background.
+    var glassOn = false
+    /// The page's own background colour, read by Glass Mode before it made it clear: the tint behind the page.
+    var glassPageColor: NSColor?
+    /// How much of that colour the glass behind the page shows; Glass Mode picks it per page so its text stays readable.
+    var glassFill: Double?
+    /// What the page scripts last reported (adaptive dark, Glass Mode): for the control port and tests.
+    @ObservationIgnored var lookReport: [String: Any] = [:]
     // Password vault state for this tab.
     var loginFormPresent = false
     /// The vault filled this page: the control port may not read it until the next navigation.
     var vaultFilledSinceNav = false
+    /// How the page in view was asked for ("GET", "POST"…): a page that came from a submitted form is never
+    /// reloaded by Cam on its own (that would send the form again).
+    @ObservationIgnored var lastMainFrameMethod = "GET"
+    /// The method of the main-frame load that was asked for and may still be cancelled; kept at commit.
+    @ObservationIgnored var pendingMainFrameMethod: String?
     /// An agent ran script on this page (/eval): no autofill until the next navigation,
     /// so a planted listener can't catch the password.
     var agentScriptedSinceNav = false
@@ -209,6 +222,7 @@ final class Tab: Identifiable {
 
     func refreshPageColor() {
         guard url != nil else { pageColor = nil; return }
+        if glassOn { pageColor = glassPageColor ?? pageColor; return }      // the page itself is clear now
         colorTask?.cancel()
         colorTask = Task {
             let v = try? await webView.callAsyncJavaScript(Self.backgroundJS, arguments: [:], contentWorld: .defaultClient)
@@ -357,12 +371,12 @@ final class BrowserModel {
     /// 0 = Control Center–clear glass, 1 = solid window. Saved between launches.
     /// New installs start half clear: the desktop shows, text stays easy to read.
     var glassOpacity: Double = UserDefaults.standard.object(forKey: "glassOpacity") as? Double ?? 0.5 {
-        didSet { UserDefaults.standard.set(glassOpacity, forKey: "glassOpacity") }
+        didSet { UserDefaults.standard.set(glassOpacity, forKey: "glassOpacity"); if glassOpacity != oldValue { glassChanged() } }
     }
     var showOpacityPanel = false
 
     // Native full screen: edge-to-edge and opaque (effectiveOpacity = 1), so nothing behind is needed.
-    var isFullScreen = false
+    var isFullScreen = false { didSet { if isFullScreen != oldValue { glassChanged() } } }
 
     // Sidebar: shown/hidden is remembered separately for a window and for full screen
     // (full screen starts hidden, so a video fills the screen).
@@ -406,16 +420,92 @@ final class BrowserModel {
     }
     /// Night glass: only by the button (never automatic). Saved.
     var nightOn: Bool = UserDefaults.standard.bool(forKey: "nightOn") {
-        didSet { UserDefaults.standard.set(nightOn, forKey: "nightOn") }
+        didSet { UserDefaults.standard.set(nightOn, forKey: "nightOn"); if nightOn != oldValue { glassChanged() } }
     }
     var nightFactor: Double { nightOn ? 1 : 0 }
     /// Follows macOS Light/Dark appearance.
-    var systemDark = false { didSet { if systemDark != oldValue { applyDarkPages() } } }
-    /// In Dark Mode, also darken pages that have no dark mode of their own. Saved, on by default.
-    var forceDarkPages: Bool = UserDefaults.standard.object(forKey: "forceDarkPages") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(forceDarkPages, forKey: "forceDarkPages"); applyDarkPages() }
+    var systemDark = false { didSet { if systemDark != oldValue { applyPageAppearance(); applyDarkPages(); reloadPagesThatMissedTheSwitch() } } }
+    @ObservationIgnored private let launchedAt = CACurrentMediaTime()
+
+    /// Many sites pick their light or dark theme once, while loading (YouTube, sites that read the setting in
+    /// script), and never look again. A little after the Mac changes, every open page that still looks like the
+    /// old appearance is reloaded, so it comes back in the new one. Never while media plays, while text is being
+    /// typed, or on a page that came from a submitted form; a site that looks the same after the reload has one
+    /// theme and is remembered, so it isn't reloaded again.
+    func reloadPagesThatMissedTheSwitch() {
+        guard CACurrentMediaTime() - launchedAt > 8 else { return }            // not the first reading at launch
+        let dark = systemDark
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.systemDark == dark else { return }
+                for tab in self.tabs + [self.peek].compactMap({ $0 }) where !tab.isAsleep { self.followSwitch(tab, dark: dark, triesLeft: 15) }
+            }
+        }
     }
-    var darkPagesActive: Bool { systemDark && forceDarkPages }
+    /// One tab after a Light/Dark switch. A tab that is busy (loading, playing, being typed in) is looked at again
+    /// every 20 s for five minutes instead of being skipped for good.
+    private func followSwitch(_ tab: Tab, dark: Bool, triesLeft: Int) {
+        guard systemDark == dark, !tab.isAsleep, let url = tab.webView.url, let host = url.host,
+              ["http", "https"].contains(url.scheme ?? ""), tab.lastMainFrameMethod == "GET",
+              !LookMemory.shared.hasOneTheme(host) else { return }
+        func again() {
+            guard triesLeft > 0 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self, weak tab] in
+                MainActor.assumeIsolated { if let self, let tab, self.tabs.contains(where: { $0 === tab }) || self.peek === tab { self.followSwitch(tab, dark: dark, triesLeft: triesLeft - 1) } }
+            }
+        }
+        if tab.webView.isLoading { again(); return }
+        themeProbe(tab) { [weak self, weak tab] lum, busy, ready in
+            guard let self, let tab, self.systemDark == dark else { return }
+            guard ready, !busy else { again(); return }
+            guard Self.looksWrong(lum, dark: dark) else { return }
+            tab.webView.reload()
+            self.judgeReload(tab, host: host, dark: dark, waited: 0)
+        }
+    }
+    /// Did the reload change anything? Asked only once the page has really finished loading; a page that still looks
+    /// like the other appearance then has one theme (or the user chose one there) and is left alone for two weeks.
+    private func judgeReload(_ tab: Tab, host: String, dark: Bool, waited: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak tab] in
+            MainActor.assumeIsolated {
+                guard let self, let tab, self.systemDark == dark, tab.webView.url?.host == host, !tab.isPrivate, !tab.isAsleep else { return }
+                if tab.webView.isLoading { if waited < 6 { self.judgeReload(tab, host: host, dark: dark, waited: waited + 1) }; return }
+                self.themeProbe(tab) { [weak self, weak tab] lum, _, ready in
+                    guard let self, let tab else { return }
+                    if !ready { if waited < 6 { self.judgeReload(tab, host: host, dark: dark, waited: waited + 1) }; return }
+                    LookMemory.shared.noteOneTheme(host, Self.looksWrong(lum, dark: dark))
+                }
+            }
+        }
+    }
+    private static func looksWrong(_ lum: Double, dark: Bool) -> Bool { dark ? lum > 0.5 : lum < 0.2 }
+    private func themeProbe(_ tab: Tab, _ done: @escaping @MainActor (_ lum: Double, _ busy: Bool, _ ready: Bool) -> Void) {
+        tab.webView.callAsyncJavaScript(PageLook.coreJS + PageLook.themeProbeJS, arguments: [:], in: nil, in: Login.world) { r in
+            MainActor.assumeIsolated {
+                guard case .success(let v) = r, let a = v as? [Double], a.count == 4 else { return }
+                done(a[0], a[1] > 0 || a[2] > 0, a[3] > 0)
+            }
+        }
+    }
+
+    /// What pages are told by `prefers-color-scheme`: the Mac's (or Cam's chosen) Light/Dark, and nothing else.
+    /// Cam's own interface takes its ink from the glass colour (`glassIsDark`), which follows the page; if pages
+    /// inherited that, a dark page kept the window dark and so kept itself dark after the Mac turned light.
+    func applyPageAppearance(to tab: Tab? = nil) {
+        let look = NSAppearance(named: systemDark ? .darkAqua : .aqua)
+        for t in tab.map({ [$0] }) ?? (tabs + [peek].compactMap { $0 }) where t.webView.appearance?.name != look?.name {
+            t.webView.appearance = look
+        }
+    }
+    /// In Dark Mode, darken light pages that have no dark design of their own (adaptive dark: hue kept, photos untouched).
+    /// Saved, on by default. Takes over the old "forceDarkPages" choice.
+    var adaptiveDark: Bool = UserDefaults.standard.object(forKey: "adaptiveDark") as? Bool
+        ?? UserDefaults.standard.object(forKey: "forceDarkPages") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(adaptiveDark, forKey: "adaptiveDark"); applyDarkPages() }
+    }
+    /// Adaptive dark is on hold (not shipped yet): its code stays, but it never runs and its toggle is hidden.
+    static let adaptiveDarkShipped = false
+    var darkPagesActive: Bool { Self.adaptiveDarkShipped && systemDark && adaptiveDark }
 
     /// New page loads get it from a user script; open tabs are updated right away.
     /// All page scripts in one place, so turning one feature off never drops another.
@@ -427,9 +517,18 @@ final class BrowserModel {
         ucc.addUserScript(Privacy.signalsScript)             // GPC / DNT on every page
         ucc.addUserScript(Media.userScript)                  // 🔊 indicator, mute, speed, PiP
         if cookieBannersEnabled { ucc.addUserScript(CookieBanners.earlyScript); ucc.addUserScript(CookieBanners.userScript) }
+        // Page looks (PageLook.swift): the colour engine, adaptive dark, then Glass Mode on its sites.
+        ucc.addUserScript(WKUserScript(source: PageLook.coreJS, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Login.world))
         if darkPagesActive {
-            ucc.addUserScript(WKUserScript(source: GlassColor.forceDarkJS(true),
-                                           injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            ucc.addUserScript(WKUserScript(source: PageLook.darkEarlyJS(hosts: LookMemory.shared.darkHosts),
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Login.world))
+            ucc.addUserScript(WKUserScript(source: PageLook.darkJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Login.world))
+        }
+        if !LookMemory.shared.glassSites.isEmpty {
+            ucc.addUserScript(WKUserScript(source: PageLook.glassEarlyJS(hosts: Array(LookMemory.shared.glassSites)),
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Login.world))
+            ucc.addUserScript(WKUserScript(source: PageLook.glassJS(glassConfig), injectionTime: .atDocumentEnd,
+                                           forMainFrameOnly: true, in: Login.world))
         }
         if adBlockEnabled { ucc.addUserScript(AdBlock.youtubeScript); ucc.addUserScript(AdBlock.gapsScript) }
         if let hidden = HiddenElements.shared.userScript { ucc.addUserScript(hidden) }      // elements you hid
@@ -449,9 +548,106 @@ final class BrowserModel {
     func applyDarkPages() {
         let on = darkPagesActive
         installUserScripts()
+        refreshGlassAfterAppearanceChange()
         for tab in tabs where tab.url != nil && !tab.isAsleep {
-            tab.webView.evaluateJavaScript(GlassColor.forceDarkJS(on), completionHandler: nil)
+            let w = tab.webView
+            if on {
+                w.evaluateJavaScript(PageLook.coreJS + PageLook.darkJS, in: nil, in: Login.world) { _ in
+                    if tab.glassOn { w.evaluateJavaScript(PageLook.glassJS(self.glassConfig, now: true), in: nil, in: Login.world) { _ in } }
+                }
+            } else {
+                w.evaluateJavaScript(PageLook.darkOffJS, in: nil, in: Login.world) { _ in
+                    if tab.glassOn { w.evaluateJavaScript(PageLook.glassJS(self.glassConfig, now: true), in: nil, in: Login.world) { _ in } }
+                }
+            }
         }
+    }
+
+    /// The Mac switched between light and dark: sites restyle themselves a moment later (prefers-color-scheme), so
+    /// every Glass Mode tab is rebuilt once the new colours are in, and once more for slow pages. No reload needed.
+    func refreshGlassAfterAppearanceChange() {
+        for delay in [0.45, 1.6] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.rebuildGlassPages()
+                }
+            }
+        }
+    }
+
+    /// Every open Glass Mode page again, with the glass as it is now (appearance, the glass slider, night glass…).
+    func rebuildGlassPages() {
+        for tab in tabs + [peek].compactMap({ $0 }) where tab.glassOn && tab.url != nil && !tab.isAsleep {
+            tab.webView.evaluateJavaScript(PageLook.coreJS + PageLook.glassJS(glassConfig, now: true), in: nil, in: Login.world) { _ in }
+        }
+    }
+    @ObservationIgnored private var glassChangeWork: DispatchWorkItem?
+    /// The glass got clearer or more solid: pages were fitted to the old glass, so fit them again (once the slider rests).
+    func glassChanged() {
+        glassChangeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.installUserScripts(); self?.rebuildGlassPages() } }
+        glassChangeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    // MARK: Glass Mode
+
+    /// How Glass Mode draws: how much of the page's own colour stays on the frosted glass behind the page, and the
+    /// darkest / lightest that glass shows over any desktop picture (measured on macOS 27 with Cam's frosted layer).
+    var glassConfig: (light: PageLook.GlassConfig, dark: PageLook.GlassConfig) {
+        PageLook.glassConfigs(appDark: systemDark, opacity: effectiveOpacity)
+    }
+
+    /// ⌥⌘G and the address bar button: Glass Mode on or off for the site of the current tab, remembered.
+    func toggleGlass() {
+        guard let tab = selected, let host = tab.url?.host, ["http", "https"].contains(tab.url?.scheme ?? "") else { return }
+        // A private tab: Glass Mode for this tab only, until it moves on. Its site is never written anywhere.
+        let on = tab.isPrivate ? !tab.glassOn : !LookMemory.shared.glass(host)   // the saved choice: the tab lags while it fades
+        if !tab.isPrivate { LookMemory.shared.setGlass(on, host: host); installUserScripts() }
+        let same = (tabs + [peek].compactMap { $0 }).filter { !$0.isAsleep && !$0.isPrivate && $0.url?.host.map({ LookMemory.site($0) }) == LookMemory.site(host) }
+        for t in tab.isPrivate ? [tab] : same {
+            if on {
+                setGlass(true, for: t)
+                t.webView.evaluateJavaScript(PageLook.coreJS + PageLook.glassJS(glassConfig, now: true), in: nil, in: Login.world) { _ in }
+            } else {
+                // The page fades back to its own colours first; its solid background returns once that is done.
+                t.webView.evaluateJavaScript(PageLook.glassOffJS, in: nil, in: Login.world) { _ in }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) { [weak self, weak t] in
+                    MainActor.assumeIsolated {
+                        guard let self, let t, t.isPrivate || !LookMemory.shared.glass(t.webView.url?.host) else { return }
+                        self.setGlass(false, for: t)
+                    }
+                }
+            }
+        }
+        showToast(on ? L("Glass Mode on for \(LookMemory.site(host))") : L("Glass Mode off"))
+    }
+
+    /// What Glass Mode draws behind this tab's page: its own colour (until the page reports it, a neutral one), or nil.
+    func glassBacking(for tab: Tab) -> NSColor? {
+        guard tab.glassOn else { return nil }
+        return tab.glassPageColor ?? (systemDark ? NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1) : .white)
+    }
+
+    /// The web view's own background: none in Glass Mode (Cam's frosted glass shows behind the page).
+    func setGlass(_ on: Bool, for tab: Tab) {
+        if !on { tab.glassPageColor = nil; tab.glassFill = nil }
+        let changed = tab.glassOn != on
+        tab.glassOn = on
+        // Written every time, not only on change: a tab that slept has a new web view, and a page that moved to
+        // another web process (a cross-site redirect, as when Gmail opens) starts over with its own white background.
+        tab.webView.setValue(!on, forKey: "drawsBackground")
+        tab.webView.underPageBackgroundColor = on ? .clear : nil
+        if changed, !on { tab.refreshPageColor() }
+    }
+
+    /// A new page is about to be drawn in this tab: give it Glass Mode (or take it away) before its first frame.
+    func lookCommitted(_ tab: Tab) {
+        applyPageAppearance(to: tab)
+        // A new page: the last page's colour no longer says anything about this one.
+        if tab.glassOn { tab.glassPageColor = nil; tab.glassFill = nil }
+        setGlass(LookMemory.shared.glass(tab.webView.url?.host), for: tab)
     }
     @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
 
@@ -563,6 +759,7 @@ final class BrowserModel {
     @ObservationIgnored private lazy var notificationBridge = NotificationBridge(model: self)
     @ObservationIgnored private lazy var mediaHandler = MediaHandler(model: self)
     @ObservationIgnored private lazy var hideHandler = HideHandler(model: self)
+    @ObservationIgnored private lazy var lookHandler = LookMessageHandler(model: self)
 
     init() {
         let config = WKWebViewConfiguration()
@@ -583,6 +780,7 @@ final class BrowserModel {
         config.userContentController.add(notificationBridge, name: "camNotify")   // page world
         config.userContentController.add(mediaHandler, contentWorld: Login.world, name: "camMedia")
         config.userContentController.add(hideHandler, contentWorld: Login.world, name: "camHide")
+        config.userContentController.add(lookHandler, contentWorld: Login.world, name: "camLook")
         config.userContentController.addUserScript(Login.userScript)
         buddy.model = self
         race.model = self
@@ -600,8 +798,9 @@ final class BrowserModel {
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let app = NSApp else { return }
+                let wasDark = self.systemDark
                 self.systemDark = app.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                self.applyDarkPages()
+                if self.systemDark == wasDark { self.applyDarkPages() }       // didSet already did it when the value changed
                 self.appearanceObservation = app.observe(\.effectiveAppearance) { [weak self] app, _ in
                     Task { @MainActor in
                         self?.systemDark = app.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -741,6 +940,7 @@ final class BrowserModel {
     }
 
     func wire(_ tab: Tab) {
+        applyPageAppearance(to: tab)
         tab.uiDelegate = uiDelegate
         tab.navigationDelegate = navHandler
         tab.onTitleChange = { [weak self] in self?.updateDockBadge() }

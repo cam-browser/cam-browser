@@ -79,6 +79,8 @@ private struct TourCard {
                  keys: ["⇧", "⌘", "B"], chord: ("b", [.command, .shift]), art: { $0.watch() }),
         TourCard(title: "clear as you *like*.", body: "Choose how much of your desktop shows through the glass.",
                  hint: "the slider button", anchor: .glass, art: { $0.glass() }),
+        TourCard(title: "pages of *glass*.", body: "Glass Mode turns a site's own background into glass, so your desktop shows through the page. Cam remembers it for each site.",
+                 keys: ["⌥", "⌘", "G"], chord: ("g", [.command, .option]), anchor: .address, art: { $0.glassPage() }),
         TourCard(title: "tabs, *your* way.", body: "Down the side or across the top. Drag them into any order.",
                  keys: ["⌥", "⌘", "T"], chord: ("t", [.command, .option]), anchor: .tabs, art: { $0.tabs() }),
         TourCard(title: "a *space* for each.", body: "Work, home, a project: each space keeps its own tabs and pinned sites, its own glass colour and, if you like, its own logins.",
@@ -837,6 +839,21 @@ private struct TourArt {
         box(r(92, 203, 276, 6), white(0.25), radius: 3)
         let knob = box(r(92, 196, 20, 20), orange, radius: 10)
         loop(knob, "transform.translation.x", [256 * u, 256 * u, 0, 0, 256 * u], [0, 0.6, 2.4, 3.8, 5])
+    }
+
+    /// A page whose own background and card go from solid to glass and back, over the sunrise.
+    func glassPage() {
+        _ = sunrise(r(0, 0, 460, 224), radius: 16)
+        let paper = NSColor(srgbRed: 0.97, green: 0.97, blue: 0.96, alpha: 1)
+        let page = box(r(70, 22, 320, 180), paper, radius: 14, border: white(0.75))
+        let card = box(r(18, 92, 284, 70), NSColor(srgbRed: 0.90, green: 0.91, blue: 0.93, alpha: 1), radius: 10, in: page)
+        let ink = NSColor(srgbRed: 0.10, green: 0.12, blue: 0.17, alpha: 0.85)
+        for (i, w) in [150, 250, 210].enumerated() { box(r(18, 20 + CGFloat(i) * 22, CGFloat(w), i == 0 ? 12 : 8), ink, radius: 4, in: page) }
+        for (i, w) in [120, 200].enumerated() { box(r(14, 16 + CGFloat(i) * 20, CGFloat(w), 8), ink, radius: 4, in: card) }
+        let t: [Double] = [0, 0.8, 2.2, 3.8, 5]
+        loop(page, "backgroundColor", [paper.cgColor, paper.cgColor, paper.withAlphaComponent(0.08).cgColor, paper.withAlphaComponent(0.08).cgColor, paper.cgColor], t)
+        let c = card.backgroundColor!, glass = NSColor.white.withAlphaComponent(0.28).cgColor
+        loop(card, "backgroundColor", [c, c, glass, glass, c], t)
     }
 
     func tabs() {

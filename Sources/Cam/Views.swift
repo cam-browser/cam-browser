@@ -648,7 +648,7 @@ struct ContentView: View {
                             Text(shownPath(tab)).lineLimit(1).truncationMode(.tail).foregroundStyle(.secondary)
                         }
                         .font(.system(size: 13))
-                        .padding(.trailing, 22)
+                        .padding(.trailing, 42)
                         .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
@@ -656,6 +656,16 @@ struct ContentView: View {
                 .overlay(alignment: .trailing) {
                     if let u = tab?.url, ["http", "https"].contains(u.scheme ?? ""), !addressFocused {
                         let fav = model.bookmarks.contains(u)
+                        let glassOn = tab?.glassOn == true
+                        HStack(spacing: 0) {
+                        Button { model.toggleGlass() } label: {
+                            Image(systemName: "cube.transparent")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(glassOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                                .frame(width: 20, height: 20).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.pressable)
+                        .help(glassOn ? L("Turn Glass Mode off for this site (⌥⌘G)") : L("Glass Mode: this site on Cam's glass (⌥⌘G)"))
                         Button { model.toggleBookmark() } label: {
                             Image(systemName: fav ? "star.fill" : "star")
                                 .font(.system(size: 11, weight: .semibold))
@@ -664,6 +674,7 @@ struct ContentView: View {
                         }
                         .buttonStyle(.pressable)
                         .help(fav ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
+                        }
                     }
                 }
                 .onSubmit {
@@ -729,7 +740,8 @@ struct ContentView: View {
                     SplitArea(model: model, pair: pair, left: l, right: r, cornerRadius: model.isFullScreen ? 0 : 14)
                 } else if let tab = model.selected, tab.url != nil {
                     // Rounded by the layer itself (GPU), not a SwiftUI mask redrawn every frame.
-                    WebViewHost(webView: tab.webView, cornerRadius: model.isFullScreen ? 0 : 14)
+                    WebViewHost(webView: tab.webView, cornerRadius: model.isFullScreen ? 0 : 14,
+                                glass: model.glassBacking(for: tab), glassFill: tab.glassFill ?? model.glassConfig.light.fill)
                 } else {
                     StartPageView(model: model)
                         .clipShape(RoundedRectangle(cornerRadius: model.isFullScreen ? 0 : 14, style: .continuous))
@@ -1020,8 +1032,10 @@ struct OpacityPanel: View {
                 DispatchQueue.main.async { model.askToClearData() }
             }
             .controlSize(.small)
-            Toggle("Darken pages in Dark Mode", isOn: $model.forceDarkPages)
-                .font(.system(size: 12))
+            if BrowserModel.adaptiveDarkShipped {
+                Toggle("Darken pages in Dark Mode", isOn: $model.adaptiveDark)
+                    .font(.system(size: 12))
+            }
             Text("🌙 Night glass: toggle it with the moon button below. In Dark Mode the glass darkens too.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
@@ -1188,6 +1202,9 @@ struct DownloadsList: View {
 struct WebViewHost: NSViewRepresentable {
     let webView: WKWebView
     var cornerRadius: CGFloat = 14
+    /// Glass Mode: the page's own colour for the frosted glass drawn behind the (clear) page, and how much of it.
+    var glass: NSColor? = nil
+    var glassFill: Double = 0.45
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1199,7 +1216,13 @@ struct WebViewHost: NSViewRepresentable {
         let order: Int
         var gone = false
         weak var page: WKWebView?
-        init() { Self.made += 1; order = Self.made; super.init(frame: .zero); Self.all.add(self) }
+        /// Glass Mode's frosted glass behind the page (hidden otherwise). Never removed by `attach`.
+        let backing = GlassBacking()
+        init() {
+            Self.made += 1; order = Self.made; super.init(frame: .zero); Self.all.add(self)
+            backing.frame = bounds; backing.autoresizingMask = [.width, .height]; backing.isHidden = true
+            addSubview(backing)
+        }
         required init?(coder: NSCoder) { nil }
 
         /// This view is going away: a view still on screen that was refused the page gets it now.
@@ -1225,6 +1248,7 @@ struct WebViewHost: NSViewRepresentable {
     func updateNSView(_ container: NSView, context: Context) {
         container.layer?.cornerRadius = cornerRadius
         (container as? Holder)?.page = webView
+        (container as? Holder)?.backing.show(glass, fill: glassFill)
         context.coordinator.watch(webView, in: container)
         // While a video is in full screen, WebKit has moved the page into its own window and left
         // a placeholder here: taking the page back now would strand it when the video exits.
@@ -1236,7 +1260,7 @@ struct WebViewHost: NSViewRepresentable {
         if webView.superview === container, !container.constraints.isEmpty { return }
         if let here = webView.superview as? Holder, let asking = container as? Holder, here !== asking,
            !here.gone, here.order > asking.order { return }
-        container.subviews.forEach { if $0 !== webView { $0.removeFromSuperview() } }
+        container.subviews.forEach { if $0 !== webView && !($0 is GlassBacking) { $0.removeFromSuperview() } }
         if webView.superview !== container { webView.removeFromSuperview(); container.addSubview(webView) }
         webView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -1267,6 +1291,44 @@ struct WebViewHost: NSViewRepresentable {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Glass Mode's layer behind a clear page: frosted Liquid Glass (the desktop's colours come through, softened)
+/// washed with the page's own colour, so text keeps its contrast whatever is behind the window.
+final class GlassBacking: NSView {
+    static var style: NSGlassEffectView.Style = .regular
+    /// false: no glass of its own, only the wash: the page sits straight on the window's glass, like the sidebar.
+    static var ownGlass = false
+    private let glass = NSGlassEffectView()
+    private let wash = NSView()
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        glass.style = Self.style
+        glass.cornerRadius = 0
+        wash.wantsLayer = true
+        glass.frame = bounds; glass.autoresizingMask = [.width, .height]
+        wash.frame = bounds; wash.autoresizingMask = [.width, .height]
+        addSubview(glass)
+        addSubview(wash)
+    }
+    required init?(coder: NSCoder) { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    func show(_ color: NSColor?, fill: Double) {
+        isHidden = color == nil
+        guard let color else { return }
+        if glass.style != Self.style { glass.style = Self.style }
+        glass.isHidden = !Self.ownGlass
+        // The glass follows the page, not the app: a dark site gets dark frosted glass even in Light Mode.
+        let dark = GlassColor.luminance(color) < 0.25
+        let want = NSAppearance(named: dark ? .darkAqua : .aqua)
+        if glass.appearance?.name != want?.name { glass.appearance = want }
+        let c = color.withAlphaComponent(fill).cgColor
+        if wash.layer?.backgroundColor != c {
+            CATransaction.begin(); CATransaction.setAnimationDuration(0.35)
+            wash.layer?.backgroundColor = c
+            CATransaction.commit()
         }
     }
 }

@@ -39,28 +39,6 @@ enum GlassColor {
         return c
     }
 
-    /// Darkens light pages that have no dark mode of their own (invert + fix media back).
-    /// Pages whose background is already dark are left alone.
-    static func forceDarkJS(_ on: Bool) -> String { """
-    (function (on) {
-      const id = 'cam-force-dark';
-      let st = document.getElementById(id);
-      if (!on) { if (st) st.remove(); return 'off'; }
-      if (st) return 'already';
-      const parse = c => { const m = (c || '').match(/[\\d.]+/g);
-        return m && (m.length < 4 || +m[3] > 0.5) ? m.slice(0, 3).map(Number) : null; };
-      const bg = parse(document.body && getComputedStyle(document.body).backgroundColor) ||
-                 parse(getComputedStyle(document.documentElement).backgroundColor) || [255, 255, 255];
-      if ((0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) / 255 < 0.5) return 'native-dark';
-      st = document.createElement('style'); st.id = id;
-      st.textContent = 'html{filter:invert(.92) hue-rotate(180deg)!important;background:#fff!important}' +
-        'img,video,picture,canvas,iframe,embed,object,svg image,[style*="background-image"]' +
-        '{filter:invert(1) hue-rotate(180deg)!important}';
-      (document.head || document.documentElement).appendChild(st);
-      return 'on';
-    })(\(on));
-    """ }
-
     /// Relative luminance (0 dark … 1 light), to pick light or dark sidebar text.
     static func luminance(_ c: NSColor) -> Double {
         guard let c = c.usingColorSpace(.sRGB) else { return 1 }

@@ -51,7 +51,7 @@ Or install it with one command in Terminal:
 curl -fsSL https://raw.githubusercontent.com/cam-browser/cam-browser/main/install.sh | bash
 ```
 
-- **Real Liquid Glass.** The window takes the colour of the page. One slider goes from frosted to fully clear.
+- **Real Liquid Glass.** The window takes the colour of the page. One slider goes from frosted to fully clear. **Glass Mode** (⌥⌘G) turns a site's own background into glass too, so your desktop shows through the page.
 - **AI on your Mac.** Spark answers questions about the page with Apple Intelligence: free, and nothing leaves your Mac. Claude, OpenAI or a local model work too.
 - **Private by default.** Common ads and trackers blocked, cookie banners rejected, links cleaned, no telemetry. Passwords open with Touch ID.
 - **Native and small.** Swift and WebKit, no Electron, no Chromium. Opens in under half a second and runs many of your Chrome extensions.
@@ -130,15 +130,9 @@ password.
 
 1. Download [**Cam.dmg**](https://github.com/cam-browser/cam-browser/releases/latest/download/Cam.dmg),
    open it and drag **Cam** into **Applications**.
-2. Open Cam. macOS will say it can't check Cam for malicious software. That's because Cam is a free
-   project that isn't signed or notarized with a paid Apple Developer ID yet. To open it anyway:
-   1. Click **Done** in that message.
-   2. Open **System Settings → Privacy & Security**, scroll down to *"Cam" was blocked…* and click
-      **Open Anyway**.
-   3. Confirm with **Open Anyway** and your password or Touch ID.
-
-   You only do this once. (Advanced: `xattr -dr com.apple.quarantine /Applications/Cam.app` does
-   the same from Terminal.)
+2. Open Cam. The first time, macOS asks whether you want to open an app downloaded from the internet:
+   click **Open**. Cam is signed with an Apple Developer ID and notarized by Apple (from 0.2.5 on), so
+   there is no warning to work around.
 
 A sunrise, a short tour and a short setup then let you choose the tab layout and the AI provider, import from your old
 browser and make Cam your default browser. The whole source is here, and you can
@@ -178,8 +172,10 @@ settings stay as they are.
 
 ### The glass and the tabs
 
-- **Liquid Glass window** that takes the page's colour; opacity slider, night glass, darkens light
-  pages in Dark Mode.
+- **Liquid Glass window** that takes the page's colour; opacity slider, night glass.
+- **Glass Mode** (⌥⌘G, or the cube in the address bar), per site: the page's own background, cards and bars turn into
+  glass. Text is checked against what is really behind it and re-inked in its own colour when it needs it. Photos,
+  video and coloured buttons stay as they are.
 - **Tabs your way**: vertical sidebar (resizable) or horizontal top bar (⌥⌘T); session restore; idle
   tabs go to sleep; a tab memory panel shows which tab uses how much memory and CPU; unread badges;
   ⌃Tab goes back to the tab you were on before.
@@ -269,12 +265,10 @@ restart that app, and ask it to open a page with `cam-browser`. The same screen 
 Cam is an early release. Right now there's one window only, no page translation, no warning list for
 known phishing sites (WebKit doesn't offer one to other apps), no tab sync with iPhone, not every Chrome extension works (ones that
 talk to a desktop app or use Chrome-only features may not, and there's no Chrome Web Store button yet), no
-independent security audit and no automatic updates. It isn't signed or notarized by Apple, so the
-first launch needs the steps above, and it isn't on Homebrew yet. Safari import of bookmarks and
+independent security audit and no automatic updates. It isn't on Homebrew yet. Safari import of bookmarks and
 history needs Full Disk Access (or import an exported HTML file instead). The vault doesn't use Apple
 Passwords/iCloud Keychain directly; you import a CSV. The vault's key sits in your login Keychain and Touch ID
-is asked by Cam itself: tying the key to Touch ID inside the Keychain needs an Apple Developer ID signature,
-which Cam doesn't have yet. Release files are built on the maintainer's Mac, not yet by a public build
+is asked by Cam itself: the key isn't tied to Touch ID inside the Keychain yet. Release files are built on the maintainer's Mac, not yet by a public build
 service. These are on the roadmap.
 
 ## Privacy
@@ -295,8 +289,9 @@ cd cam-browser
 open build/Cam.app
 ```
 
-- `./make-dmg.sh` makes an unsigned `build/Cam-<version>.dmg`.
-- Sign with your own certificate: `CAM_SIGN_IDENTITY="Developer ID Application: …" ./build.sh`.
+- `./make-dmg.sh` makes `build/Cam-<version>.dmg` (not signed with a certificate, not notarized).
+- Sign with your own certificate: `CAM_SIGN_IDENTITY="Developer ID Application: …" ./build.sh`. Add
+  `CAM_NOTARY_PROFILE=<notarytool profile>` to `./make-dmg.sh` and it also notarizes and staples the app and the image.
 - With ad-hoc signing, macOS asks for your login password the first time a new build opens its
   Keychain items. That's expected.
 

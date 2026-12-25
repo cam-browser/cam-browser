@@ -1,7 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.2.5
 
+- **Signed and notarized by Apple.** Cam opens like any other downloaded app: no more System Settings → Privacy &
+  Security → Open Anyway on the first launch. Updating from 0.2.4 or earlier, macOS may ask for your login password
+  once for each of Cam's Keychain items, because the signature changed; choose Always Allow. Later updates don't ask.
+- **Glass Mode** (⌥⌘G, the cube in the address bar, or "Glass Mode" in the command bar): the site's own background turns
+  into Cam's glass, so your desktop shows through the page the way it does through the sidebar. Cards, bars and menus
+  become panes of the same glass; photos, video and coloured buttons stay as they are. Remembered per site.
+  - Text is checked against what is really behind it and gets a darker or lighter ink of its own colour when it needs one.
+    The picture Cam takes for that check stays in memory, is never saved or sent, and isn't taken in private tabs or on
+    sign-in pages.
+  - The clearer you set Cam's glass, the more of the page's own tone stays on it, so text stays readable over any desktop.
+  - Known limits: with the glass set fully clear, windows behind Cam show through a page as they are. Some pages keep a
+    line or two that reads worse than without Glass Mode (rotating banners, sale badges).
+- **Light and Dark**: pages now follow your Mac. Before, a dark page could keep Cam's window dark and so stay dark after
+  the Mac turned light. Sites that only pick their theme while loading (YouTube) are reloaded a moment after the switch,
+  never while something plays, while you type, or on a page that came from a form.
+- **"Darken pages in Dark Mode" is gone for now.** It turned pages negative; a better way is being worked on.
 - **Full address**: Settings → General → "Show the full address in the address bar" shows what follows the site name
   too. The site always stays whole; a long address is cut at its end.
 - **Paste and Match Style** (⌥⇧⌘V, Edit menu): pasted text takes the style of the text around it, in pages and in

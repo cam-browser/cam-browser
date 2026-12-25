@@ -2,6 +2,9 @@
 
 ## 0.2.5
 
+- **Signed and notarized by Apple.** Cam opens like any other downloaded app: no more System Settings → Privacy &
+  Security → Open Anyway on the first launch. Updating from 0.2.4 or earlier, macOS may ask for your login password
+  once for each of Cam's Keychain items, because the signature changed; choose Always Allow. Later updates don't ask.
 - **Glass Mode** (⌥⌘G, the cube in the address bar, or "Glass Mode" in the command bar): the site's own background turns
   into Cam's glass, so your desktop shows through the page the way it does through the sidebar. Cards, bars and menus
   become panes of the same glass; photos, video and coloured buttons stay as they are. Remembered per site.

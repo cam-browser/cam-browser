@@ -10,7 +10,7 @@ AI agent drive the browser.
 - macOS 26+, Swift 6 toolchain. Xcode is **not** required: Command Line Tools + SwiftPM are enough.
 - `./build.sh` → `swift build -c release`, assembles `build/Cam.app` (Info.plist written inline, icon,
   MCP server, localizations), signs ad-hoc (or with `CAM_SIGN_IDENTITY`). It installs nothing.
-- `./make-dmg.sh` → `build/Cam-<version>.dmg` and `build/Cam.dmg` + `.sha256` files (unsigned, not notarized). Upload all four to a GitHub release.
+- `./make-dmg.sh` → `build/Cam-<version>.dmg` and `build/Cam.dmg` + `.sha256` files (plain by default; with `CAM_SIGN_IDENTITY` = a Developer ID Application certificate and `CAM_NOTARY_PROFILE` = a `notarytool store-credentials` profile, the app and the image are notarized and stapled: releases are made this way). Upload all four to a GitHub release.
   **Every release keeps the sunrise window** (the maintainer's standing wish): the script fails instead of making a plain grey image, and checks the finished file. Don't work around it with `CAM_PLAIN_DMG=1` for a release; open the DMG and look before publishing.
   The window's look (picture `icon/dmg-background.tiff`, drawn by `icon/MakeDMGBackground.swift`; icon positions in the script) is set by Finder over AppleScript: the first run asks to control Finder, without it the image is plain.
 - `install.sh` (users: `curl -fsSL …/install.sh | bash`) downloads `releases/latest/download/Cam.dmg`, verifies the checksum, replaces only an app whose bundle id is `app.cam.browser`. Test with `CAM_INSTALL_BASE` (local server) and `CAM_INSTALL_DIR` (temp folder).
